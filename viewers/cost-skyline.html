@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cost skyline</title>
+<!--
+  Cost skyline: LLM calls rise above the street as lit-window buildings
+  (height = tokens, width = duration, roof = output tokens), while tool calls
+  sit below ground on a subway rail (green stations for ok, red X for refused).
+  Separating the two axes keeps dense 20+ step traces easy to read.
+-->
+<style>
+.sk-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.sk-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.sk-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sk-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.sk-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+.sk-nav { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.sk-chip { border: 1px solid var(--kv-border); border-radius: 6px; padding: 2px 7px; font-size: 11.5px; background: var(--kv-card); color: var(--kv-ink-3); cursor: pointer; font-variant-numeric: tabular-nums; }
+.sk-chip.sk-v-acceptable { border-color: color-mix(in srgb, var(--kv-good) 55%, var(--kv-border)); color: var(--kv-good); }
+.sk-chip.sk-v-uncertain { border-color: color-mix(in srgb, var(--kv-warn) 55%, var(--kv-border)); color: var(--kv-warn); }
+.sk-chip.sk-v-problematic { border-color: color-mix(in srgb, var(--kv-bad) 55%, var(--kv-border)); color: var(--kv-bad); }
+.sk-chip.sk-current { border-color: var(--kv-ink); color: var(--kv-ink); font-weight: 700; box-shadow: 0 0 0 1px var(--kv-ink); }
+
+.sk { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .sk { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.sk-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sk-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+.sk-stats { display: flex; gap: 12px; flex-wrap: wrap; }
+.sk-stat { border: 1px solid var(--kv-border); border-radius: 9px; padding: 7px 11px; background: var(--kv-subtle); display: flex; flex-direction: column; gap: 1px; }
+.sk-stat-k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--kv-ink-3); }
+.sk-stat-v { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.sk-stage { border: 1px solid var(--kv-border); border-radius: 10px; background: var(--kv-subtle); padding: 12px; }
+.sk-svg { width: 100%; height: 245px; display: block; }
+.sk-bldg { cursor: pointer; }
+.sk-bldg:hover { opacity: 0.92; }
+.sk-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--kv-ink-3); margin-top: 8px; }
+.sk-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sk-sw { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.sk-sw-dot { width: 9px; height: 9px; border-radius: 999px; display: inline-block; }
+
+.sk-detail { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--kv-border); }
+.sk-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sk-detail-title { font-size: 14px; font-weight: 650; }
+.sk-prose { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--kv-subtle); border-radius: 8px; padding: 10px 12px; }
+.sk-tree { font: 12px/1.5 var(--kv-mono); background: var(--kv-subtle); border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere; }
+.sk-tree ul { list-style: none; margin: 0; padding-left: 14px; }
+.sk-tree > ul { padding-left: 0; }
+.sk-key { color: var(--kv-ink-3); cursor: pointer; border-radius: 3px; }
+.sk-key:hover { background: var(--kv-brand-soft); color: var(--kv-ink); }
+.sk-scalar { color: var(--kv-ink); }
+.sk-key[data-annot-noted]::after { display: none; }
+.sk-key[data-annot-noted] { background: var(--kv-brand-soft); color: var(--kv-ink); font-weight: 600; }
+
+.sk-compose { display: flex; flex-direction: column; gap: 6px; }
+.sk-compose textarea { min-height: 76px; resize: vertical; }
+.sk-notes { display: flex; flex-direction: column; gap: 8px; }
+.sk-notes:empty { display: none; }
+.sk-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.sk-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.sk-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.sk-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sk-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.sk-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="sk-wrap">
+  <div class="sk-top">
+    <header class="sk-head"><h1 id="sk-title"></h1><div class="sk-meta" id="sk-meta"></div></header>
+    <nav class="sk-nav" id="sk-nav" hidden></nav>
+  </div>
+  <div class="sk">
+    <main class="sk-main">
+      <div class="sk-stats" id="sk-stats"></div>
+      <div class="sk-stage">
+        <svg class="sk-svg" id="sk-svg" role="img" aria-label="Cost skyline and tool subway rail"></svg>
+        <div class="sk-legend">
+          <span><i class="sk-sw" style="background:#6d5dd3"></i>Building floors = input tokens</span>
+          <span><i class="sk-sw" style="background:var(--kv-brand)"></i>Penthouse roof = output tokens</span>
+          <span><i class="sk-sw-dot" style="background:#2f9e64"></i>Green station = tool ok</span>
+          <span><i class="sk-sw-dot" style="background:var(--kv-bad)"></i>Red × = refused tool</span>
+          <span>Width = step duration</span>
+        </div>
+      </div>
+      <section class="sk-detail" id="sk-detail"></section>
+    </main>
+    <aside class="sk-side">
+      <section class="sk-compose" id="sk-compose">
+        <label class="kv-label" for="sk-note-input">Session note</label>
+        <textarea class="kv-input" id="sk-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="sk-note-save">Save note</button></div>
+      </section>
+      <section class="sk-notes" id="sk-notes"></section>
+      <div class="sk-foot" id="sk-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const SVG = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  const TOOL_SHORT = {
+    lookup_order: "lookup",
+    get_return_policy: "policy",
+    check_shipping: "shipping",
+    issue_refund: "refund",
+    create_replacement: "replace",
+    escalate_to_human: "escalate",
+  };
+
+  function jsonTree(value, nodeId, path) {
+    if (value === null || typeof value !== "object") {
+      if (typeof value === "string") return kitaru.renderText(el("span"), { text: value, nodeId, path });
+      return el("span", "sk-scalar", JSON.stringify(value));
+    }
+    const list = el("ul");
+    const entries = Array.isArray(value) ? value.map((v, i) => [i, v]) : Object.entries(value);
+    if (!entries.length) list.append(el("li", "sk-scalar", Array.isArray(value) ? "[]" : "{}"));
+    for (const [key, child] of entries) {
+      const childPath = `${path}${kitaru.join(key)}`;
+      const keyEl = kitaru.mark(el("span", "sk-key", `${key}: `), { nodeId, path: childPath, kind: "field" });
+      keyEl.addEventListener("click", () => kitaru.ui.compose(kitaru.target(keyEl), { title: `Note on ${childPath}` }));
+      const item = el("li"); item.append(keyEl, jsonTree(child, nodeId, childPath)); list.append(item);
+    }
+    return list;
+  }
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+  const durMs = (n) => (n.started_at && n.ended_at ? Math.max(80, new Date(n.ended_at) - new Date(n.started_at)) : 200);
+  const fmtTok = (t) => (t >= 1000 ? `${(t / 1000).toFixed(1)}k` : `${t}t`);
+
+  let steps = [];
+  let selectedId = null;
+  let editingId = null;
+
+  function renderNav(view) {
+    const nav = $("sk-nav");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    const chips = inv.sessions.map((s) => {
+      const btn = el("button", `sk-chip${s.position === inv.position ? " sk-current" : ""}${s.verdict ? ` sk-v-${s.verdict}` : ""}`, `#${s.position + 1}`);
+      btn.title = `Session ${s.position + 1}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      btn.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      return btn;
+    });
+    nav.replaceChildren(prev, ...chips, next);
+  }
+
+  function renderSkyline(view) {
+    const s = view.session;
+    const totalMs = steps.reduce((a, n) => a + durMs(n), 0);
+    const totalIn = steps.reduce((a, n) => a + (n.tokens?.input_tokens || 0), 0);
+    const totalOut = steps.reduce((a, n) => a + (n.tokens?.output_tokens || 0), 0);
+    const stat = (k, v) => { const d = el("div", "sk-stat"); d.append(el("span", "sk-stat-k", k), el("span", "sk-stat-v", v)); return d; };
+    $("sk-stats").replaceChildren(
+      stat("Duration", `${(totalMs / 1000).toFixed(1)}s`),
+      stat("Tokens", `${(totalIn + totalOut).toLocaleString()} (${totalIn} in · ${totalOut} out)`),
+      stat("Cost", s.cost ? `$${Number(s.cost).toFixed(5)}` : "—"),
+      stat("Steps", `${steps.filter((n) => n.node_type === "llm_call").length} LLM · ${steps.filter((n) => n.node_type === "tool_call").length} tools`)
+    );
+
+    const svg = $("sk-svg");
+    svg.replaceChildren();
+    const W = 680, H = 245, streetY = 176, railY = 210, topPad = 28;
+    const maxH = streetY - topPad;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const add = (parent, tag, attrs, text) => {
+      const n = document.createElementNS(SVG, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      if (text != null) n.textContent = text;
+      parent.append(n);
+      return n;
+    };
+
+    // Sky backdrop, street horizon, and underground tool rail
+    add(svg, "rect", { x: 8, y: 6, width: W - 16, height: streetY - 6, rx: 6, fill: "color-mix(in srgb, #6d5dd3 5%, var(--kv-card))" });
+    add(svg, "text", { x: 16, y: 20, fill: "var(--kv-ink-3)", "font-size": 9.5, "font-weight": 650, "letter-spacing": "0.04em" }, "LLM CALLS · HEIGHT = TOKENS");
+    add(svg, "line", { x1: 8, y1: streetY, x2: W - 8, y2: streetY, stroke: "var(--kv-ink-2)", "stroke-width": 1.6, opacity: "0.45" });
+    add(svg, "text", { x: 16, y: 194, fill: "var(--kv-ink-3)", "font-size": 9.5, "font-weight": 650, "letter-spacing": "0.04em" }, "TOOLS");
+    add(svg, "line", { x1: 54, y1: railY, x2: W - 18, y2: railY, stroke: "var(--kv-border)", "stroke-width": 3, "stroke-linecap": "round" });
+
+    const maxTok = Math.max(100, ...steps.map((n) => (n.tokens?.input_tokens || 0) + (n.tokens?.output_tokens || 0)));
+    const dense = steps.length > 12;
+    const gap = dense ? 4 : 8;
+    const padL = 56, padR = 16;
+    const weights = steps.map((n) => (n.node_type === "llm_call" ? Math.max(1.25, Math.sqrt(durMs(n) / 900)) : 0.72));
+    const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+    const availW = (W - padL - padR) - gap * Math.max(0, steps.length - 1);
+    let x = padL;
+    let llmIndex = 0;
+
+    steps.forEach((node) => {
+      const w = (weights[steps.indexOf(node)] / totalWeight) * availW;
+      const cx = x + w / 2;
+      const g = add(svg, "g", { class: "sk-bldg" });
+      const selected = node.id === selectedId;
+      const isLlm = node.node_type === "llm_call";
+      const refused = !isLlm && isRefused(node);
+
+      if (isLlm) {
+        llmIndex++;
+        const tin = node.tokens?.input_tokens || 0;
+        const tout = node.tokens?.output_tokens || 0;
+        const tot = tin + tout;
+        const hTot = Math.max(26, (tot / maxTok) * maxH);
+        const hOut = Math.max(7, (tout / Math.max(1, tot)) * hTot);
+        const yTop = streetY - hTot;
+
+        // Building body (input tokens) + penthouse roof (output tokens)
+        add(g, "rect", { x, y: yTop + hOut, width: w, height: hTot - hOut, rx: 2, fill: "#6d5dd3", opacity: selected ? "1" : "0.78" });
+        add(g, "rect", { x, y: yTop, width: w, height: hOut + 1, rx: 2, fill: "var(--kv-brand)", opacity: selected ? "1" : "0.92" });
+
+        // Crisp lit skyscraper windows so buildings read unmistakably as a skyline
+        const cols = w > 52 ? 4 : w > 34 ? 3 : w > 20 ? 2 : 1;
+        for (let fy = streetY - 9; fy > yTop + hOut + 5; fy -= 11) {
+          for (let c = 0; c < cols; c++) {
+            const wx = x + (w / (cols + 1)) * (c + 1) - 1.8;
+            add(g, "rect", { x: wx, y: fy, width: 3.6, height: 5, rx: 0.8, fill: "#ffffff", opacity: selected ? "0.55" : "0.32" });
+          }
+        }
+        if (selected) {
+          add(g, "rect", { x: x - 1.5, y: yTop - 1.5, width: w + 3, height: hTot + 3, rx: 3, fill: "none", stroke: "var(--kv-ink)", "stroke-width": 2 });
+        }
+        // Subtle stem connecting building to timeline rail
+        add(g, "line", { x1: cx, y1: streetY, x2: cx, y2: railY, stroke: "var(--kv-border)", "stroke-dasharray": "2 2", "stroke-width": 1.1 });
+        add(g, "circle", { cx, cy: railY, r: 2.8, fill: "#6d5dd3" });
+
+        if (!dense || w >= 28 || selected) {
+          add(g, "text", { x: cx, y: yTop - 5, "text-anchor": "middle", fill: selected ? "var(--kv-ink)" : "var(--kv-ink-2)", "font-size": 10, "font-weight": selected ? 700 : 600 }, fmtTok(tot));
+        }
+        if (!dense || selected) {
+          add(g, "text", { x: cx, y: streetY + 13, "text-anchor": "middle", fill: selected ? "var(--kv-ink)" : "var(--kv-ink-3)", "font-size": 9.5, "font-weight": selected ? 700 : 500 }, `LLM ${llmIndex}`);
+          add(g, "text", { x: cx, y: railY + 21, "text-anchor": "middle", fill: "var(--kv-ink-3)", "font-size": 9 }, `${(durMs(node) / 1000).toFixed(1)}s`);
+        }
+      } else {
+        // Subway station below the street line
+        const rawTool = node.tool_name || node.name;
+        const shortName = TOOL_SHORT[rawTool] || rawTool.replace(/_/g, " ").slice(0, 9);
+        const color = refused ? "var(--kv-bad)" : "#2f9e64";
+        add(g, "line", { x1: cx, y1: streetY, x2: cx, y2: railY, stroke: color, "stroke-width": selected ? 2.6 : 1.6 });
+        add(g, "circle", { cx, cy: railY, r: selected ? 10 : 7.5, fill: color, stroke: selected ? "var(--kv-ink)" : "var(--kv-card)", "stroke-width": 2 });
+        if (refused) {
+          add(g, "text", { x: cx, y: railY + 3.5, "text-anchor": "middle", fill: "#ffffff", "font-size": 10.5, "font-weight": 800 }, "×");
+        }
+        if (!dense || selected || refused) {
+          add(g, "text", { x: cx, y: railY + 22, "text-anchor": "middle", fill: refused ? "var(--kv-bad)" : selected ? "var(--kv-ink)" : "var(--kv-ink-3)", "font-size": 9.5, "font-weight": selected || refused ? 700 : 500 }, shortName);
+        }
+      }
+
+      g.addEventListener("click", () => { selectedId = node.id; renderSkyline(view); renderDetail(view); kitaru.reportSize(); });
+      x += w + gap;
+    });
+  }
+
+  function renderDetail(view) {
+    const box = $("sk-detail");
+    const node = steps.find((n) => n.id === selectedId) || steps[0];
+    if (!node) { box.replaceChildren(); return; }
+    const isLlm = node.node_type === "llm_call";
+    const head = el("div", "sk-detail-head");
+    const title = el("div", "sk-detail-title", `${isLlm ? node.name : (node.tool_name || node.name)} · ${(durMs(node) / 1000).toFixed(2)}s`);
+    head.append(title);
+    if (view.capabilities.can_write) {
+      const btn = el("button", "kv-btn", "Note this step");
+      btn.addEventListener("click", () => kitaru.ui.compose({ kind: "node", selector: { node_id: node.id, path: null, span: null }, element: btn }, { title: `Note on ${node.tool_name || node.name}` }));
+      head.append(btn);
+    }
+    const parts = [head];
+    if (isLlm) {
+      const tok = node.tokens || {};
+      parts.push(el("div", "kv-hint", `Input: ${tok.input_tokens || 0} tokens · Output: ${tok.output_tokens || 0} tokens · Model: ${node.model || "—"}`));
+      const reasoning = kitaru.nodeText(node, "reasoning");
+      if (reasoning) {
+        const r = el("div", "sk-prose");
+        kitaru.renderText(r, { text: reasoning.text, nodeId: node.id, path: reasoning.path });
+        parts.push(el("div", "kv-label", "Reasoning"), r);
+      }
+      const outText = kitaru.nodeText(node, "output");
+      if (outText) {
+        const o = el("div", "sk-prose");
+        kitaru.renderText(o, { text: outText.text, nodeId: node.id, path: outText.path });
+        parts.push(el("div", "kv-label", "Output"), o);
+      }
+    } else {
+      const tIn = el("div", "sk-tree"); tIn.append(jsonTree(node.inputs, node.id, "/inputs"));
+      const tOut = el("div", "sk-tree"); tOut.append(jsonTree(node.outputs, node.id, "/outputs"));
+      parts.push(el("div", "kv-label", "Arguments"), tIn, el("div", "kv-label", "Result"), tOut);
+    }
+    box.replaceChildren(...parts);
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("sk-note-input").disabled = !canWrite;
+    $("sk-note-save").disabled = !canWrite;
+    $("sk-compose").hidden = !canWrite;
+
+    const box = $("sk-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "sk-note-item");
+      row.addEventListener("click", () => {
+        if (a.selector?.node_id && steps.some((n) => n.id === a.selector.node_id)) {
+          selectedId = a.selector.node_id;
+          renderSkyline(view);
+          renderDetail(view);
+        }
+        kitaru.reveal(a.selector);
+      });
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "sk-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "sk-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "sk-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "sk-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("sk-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I reviewed session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in cost-skyline and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("sk-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("sk-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("sk-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    $("sk-note-input").value = "";
+    const ticket = readTicket(view);
+    steps = view.nodes.filter((n) => n.node_type === "llm_call" || n.node_type === "tool_call");
+    // Highlight the first refused tool if one exists, otherwise the tallest LLM call.
+    const bad = steps.find((n) => n.node_type === "tool_call" && isRefused(n));
+    const tallest = [...steps].sort((a, b) => ((b.tokens?.input_tokens || 0) + (b.tokens?.output_tokens || 0)) - ((a.tokens?.input_tokens || 0) + (a.tokens?.output_tokens || 0)))[0];
+    selectedId = (bad || tallest || steps[0])?.id || null;
+    $("sk-title").textContent = ticket.subject;
+    $("sk-meta").textContent = [ticket.ticket, ticket.name].filter(Boolean).join(" · ");
+    refresh(view);
+  }
+  function refresh(view) {
+    renderNav(view);
+    renderSkyline(view);
+    renderDetail(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+  });
+  $("sk-note-save").addEventListener("click", saveSessionNote);
+  $("sk-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

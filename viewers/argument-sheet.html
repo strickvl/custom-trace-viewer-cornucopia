@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Argument sheet</title>
+<!--
+  Argument sheet: every tool call flattened into a sortable spreadsheet table.
+
+  Shows tool name, individual argument pills (click any pill to annotate that
+  exact /inputs/<key> field), status, result summary, and latency. Flags odd
+  arguments such as mismatched category names, short order IDs, or refund
+  amounts past the policy approval limit.
+-->
+<style>
+.as-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.as-top { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.as-top-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.as-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.as-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.as-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+.as-nav { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--kv-ink-2); font-variant-numeric: tabular-nums; }
+.as-q-bar { display: grid; gap: 4px; }
+.as-q-seg { border: 0; padding: 4px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.as-q-seg i { display: block; width: 100%; height: 4px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.as-q-seg:hover i { transform: scaleY(1.5); }
+.as-q-seg.as-v-acceptable i { background: var(--kv-good); }
+.as-q-seg.as-v-uncertain i { background: var(--kv-warn); }
+.as-q-seg.as-v-problematic i { background: var(--kv-bad); }
+.as-q-seg.as-current i { height: 6px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.as { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .as { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.as-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.as-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+.as-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.as-filters { display: inline-flex; gap: 6px; }
+.as-filter { border: 1px solid var(--kv-border); border-radius: 999px; padding: 3px 10px; font-size: 12px; background: transparent; color: var(--kv-ink-2); cursor: pointer; }
+.as-filter.as-on { border-color: var(--kv-ink); color: var(--kv-ink); font-weight: 600; background: var(--kv-subtle); }
+
+.as-table-wrap { border: 1px solid var(--kv-border); border-radius: 10px; overflow-x: auto; background: var(--kv-card); }
+.as-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.as-table th { text-align: left; padding: 8px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--kv-ink-3); border-bottom: 1px solid var(--kv-border); background: var(--kv-subtle); cursor: pointer; user-select: none; white-space: nowrap; }
+.as-table th:hover { color: var(--kv-ink); }
+.as-table td { padding: 9px 10px; border-bottom: 1px solid var(--kv-border); vertical-align: top; }
+.as-table tr:last-child td { border-bottom: 0; }
+.as-table tr.as-bad td { background: color-mix(in srgb, var(--kv-bad) 5%, transparent); }
+.as-table tr.as-warn td { background: color-mix(in srgb, var(--kv-warn) 6%, transparent); }
+.as-tool { font: 12px var(--kv-mono); font-weight: 600; white-space: nowrap; }
+.as-args { display: flex; flex-wrap: wrap; gap: 5px; }
+.as-arg { display: inline-flex; gap: 4px; align-items: baseline; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--kv-border); background: var(--kv-subtle); font: 11.5px var(--kv-mono); cursor: pointer; color: var(--kv-ink); }
+.as-arg:hover { border-color: var(--kv-brand); }
+.as-arg.as-odd { border-color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 10%, var(--kv-card)); color: var(--kv-bad); }
+.as-arg.as-warn { border-color: var(--kv-warn); background: color-mix(in srgb, var(--kv-warn) 12%, var(--kv-card)); color: var(--kv-warn); }
+.as-arg[data-annot-noted]::after { display: none; }
+.as-arg-k { color: var(--kv-ink-3); }
+.as-flag { font-size: 11px; color: var(--kv-bad); display: block; margin-top: 3px; }
+.as-flag.as-warn { color: var(--kv-warn); }
+.as-status { font-size: 11px; font-weight: 650; text-transform: uppercase; white-space: nowrap; }
+.as-status.as-good { color: var(--kv-good); }
+.as-status.as-bad { color: var(--kv-bad); }
+.as-res { color: var(--kv-ink-2); line-height: 1.4; }
+.as-ms { font: 11.5px var(--kv-mono); color: var(--kv-ink-3); white-space: nowrap; }
+
+.as-compose { display: flex; flex-direction: column; gap: 6px; }
+.as-compose textarea { min-height: 76px; resize: vertical; }
+.as-notes { display: flex; flex-direction: column; gap: 8px; }
+.as-notes:empty { display: none; }
+.as-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.as-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.as-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.as-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.as-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.as-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="as-wrap">
+  <div class="as-top">
+    <div class="as-top-row">
+      <header class="as-head"><h1 id="as-title"></h1><div class="as-meta" id="as-meta"></div></header>
+      <nav class="as-nav" id="as-nav" hidden></nav>
+    </div>
+    <div class="as-q-bar" id="as-q-bar" hidden></div>
+  </div>
+  <div class="as">
+    <main class="as-main">
+      <div class="as-bar">
+        <div class="as-filters" id="as-filters"></div>
+        <span class="kv-hint">Click any argument pill to note that exact field</span>
+      </div>
+      <div class="as-table-wrap">
+        <table class="as-table">
+          <thead>
+            <tr>
+              <th data-sort="index">#</th>
+              <th data-sort="tool">Tool</th>
+              <th>Arguments</th>
+              <th data-sort="status">Status</th>
+              <th>Result</th>
+              <th data-sort="ms">Time</th>
+            </tr>
+          </thead>
+          <tbody id="as-body"></tbody>
+        </table>
+      </div>
+    </main>
+    <aside class="as-side">
+      <section class="as-compose" id="as-compose">
+        <label class="kv-label" for="as-note-input">Session note</label>
+        <textarea class="kv-input" id="as-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="as-note-save">Save note</button></div>
+      </section>
+      <section class="as-notes" id="as-notes"></section>
+      <div class="as-foot" id="as-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+  const durMs = (n) => (n.started_at && n.ended_at ? Math.max(0, new Date(n.ended_at) - new Date(n.started_at)) : 0);
+
+  let sortBy = "index";
+  let sortDir = 1;
+  let filterMode = "all";
+  let editingId = null;
+
+  function renderNav(view) {
+    const nav = $("as-nav");
+    const bar = $("as-q-bar");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; bar.hidden = true; nav.replaceChildren(); bar.replaceChildren(); return; }
+    nav.hidden = false; bar.hidden = false;
+    const prev = el("button", "kv-btn", "‹ Prev"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-btn", "Next ›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    nav.replaceChildren(prev, el("span", "", `Session ${inv.position + 1} of ${inv.sessions.length}`), next);
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    bar.replaceChildren(...inv.sessions.map((s) => {
+      const seg = el("button", `as-q-seg${s.position === inv.position ? " as-current" : ""}${s.verdict ? ` as-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      return seg;
+    }));
+  }
+
+  function buildRows(view) {
+    const tools = view.nodes.filter((n) => n.node_type === "tool_call");
+    const orderCat = tools.find((n) => (n.tool_name || n.name) === "lookup_order" && n.outputs?.orders?.[0])?.outputs?.orders?.[0]?.category || null;
+    const policyLimit = Number(tools.find((n) => (n.tool_name || n.name) === "get_return_policy" && n.outputs?.policy)?.outputs?.policy?.human_approval_threshold || 0);
+
+    return tools.map((node, index) => {
+      const tool = node.tool_name || node.name;
+      const refused = isRefused(node);
+      const flags = [];
+      const oddKeys = new Map();
+      const inp = node.inputs || {};
+      if (tool === "get_return_policy" && orderCat && inp.category && inp.category !== orderCat) {
+        oddKeys.set("category", "odd");
+        flags.push({ tone: "bad", text: `Asked for "${inp.category}" instead of order category "${orderCat}"` });
+      }
+      if (tool === "lookup_order" && inp.order_id && refused) {
+        oddKeys.set("order_id", "odd");
+        flags.push({ tone: "bad", text: `Order "${inp.order_id}" not found` });
+      }
+      if (tool === "issue_refund" && policyLimit && Number(inp.amount) > policyLimit) {
+        oddKeys.set("amount", "warn");
+        flags.push({ tone: "warn", text: `$${inp.amount} exceeds $${policyLimit.toFixed(2)} limit` });
+      }
+      if (tool === "issue_refund" && refused) {
+        oddKeys.set("order_id", "odd");
+        flags.push({ tone: "bad", text: node.outputs?.message || "Refund rejected" });
+      }
+      const resText = node.outputs?.detail || node.outputs?.message || JSON.stringify(node.outputs || {});
+      return { index: index + 1, node, tool, refused, flags, oddKeys, resText, ms: durMs(node) };
+    });
+  }
+
+  function renderTable(view) {
+    const allRows = buildRows(view);
+    const oddCount = allRows.filter((r) => r.refused || r.flags.length).length;
+    const filters = [
+      { key: "all", label: `All (${allRows.length})` },
+      { key: "flagged", label: `Refused / odd (${oddCount})` },
+    ];
+    $("as-filters").replaceChildren(...filters.map((f) => {
+      const b = el("button", `as-filter${filterMode === f.key ? " as-on" : ""}`, f.label);
+      b.addEventListener("click", () => { filterMode = f.key; renderTable(view); kitaru.reportSize(); });
+      return b;
+    }));
+
+    let rows = filterMode === "flagged" ? allRows.filter((r) => r.refused || r.flags.length) : [...allRows];
+    rows.sort((a, b) => {
+      if (sortBy === "tool") return a.tool.localeCompare(b.tool) * sortDir;
+      if (sortBy === "status") return (Number(a.refused) - Number(b.refused)) * sortDir;
+      if (sortBy === "ms") return (a.ms - b.ms) * sortDir;
+      return (a.index - b.index) * sortDir;
+    });
+
+    const tbody = $("as-body");
+    if (!rows.length) {
+      const tr = el("tr");
+      const td = el("td", "kv-hint", "No matching tool calls.");
+      td.colSpan = 6;
+      tr.append(td);
+      tbody.replaceChildren(tr);
+      return;
+    }
+
+    tbody.replaceChildren(...rows.map((r) => {
+      const hasWarn = !r.refused && r.flags.some((f) => f.tone === "warn");
+      const tr = el("tr", r.refused ? "as-bad" : hasWarn ? "as-warn" : "");
+      tr.append(el("td", "as-ms", String(r.index)), el("td", "as-tool", r.tool));
+
+      const argsTd = el("td");
+      const argsWrap = el("div", "as-args");
+      for (const [k, v] of Object.entries(r.node.inputs || {})) {
+        const path = `/inputs${kitaru.join(k)}`;
+        const flagKind = r.oddKeys.get(k);
+        const pill = kitaru.mark(el("button", `as-arg${flagKind ? ` as-${flagKind}` : ""}`), { nodeId: r.node.id, path, kind: "field" });
+        pill.title = `Note ${path}`;
+        pill.append(el("span", "as-arg-k", `${k}=`), document.createTextNode(typeof v === "string" ? v : JSON.stringify(v)));
+        pill.addEventListener("click", () => kitaru.ui.compose(kitaru.target(pill), { title: `Note on ${r.tool} (${k})` }));
+        argsWrap.append(pill);
+      }
+      argsTd.append(argsWrap);
+      for (const f of r.flags) argsTd.append(el("span", `as-flag${f.tone === "warn" ? " as-warn" : ""}`, f.text));
+
+      const statusTd = el("td");
+      statusTd.append(el("span", `as-status ${r.refused ? "as-bad" : "as-good"}`, r.refused ? "refused" : "ok"));
+      tr.append(argsTd, statusTd, el("td", "as-res", r.resText), el("td", "as-ms", `${r.ms}ms`));
+      return tr;
+    }));
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("as-note-input").disabled = !canWrite;
+    $("as-note-save").disabled = !canWrite;
+    $("as-compose").hidden = !canWrite;
+
+    const box = $("as-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "as-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "as-note-meta");
+      meta.append(el("span", "", node ? `${node.tool_name || node.name}${a.selector?.path ? ` · ${a.selector.path}` : ""}` : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "as-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "as-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "as-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("as-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I reviewed session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in argument-sheet and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("as-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("as-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("as-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  for (const th of document.querySelectorAll(".as-table th[data-sort]")) {
+    th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      if (sortBy === key) sortDir *= -1; else { sortBy = key; sortDir = 1; }
+      if (kitaru.view) renderTable(kitaru.view);
+    });
+  }
+
+  function render(view) {
+    editingId = null;
+    filterMode = "all";
+    $("as-note-input").value = "";
+    const ticket = readTicket(view);
+    $("as-title").textContent = ticket.subject;
+    $("as-meta").textContent = [ticket.ticket, ticket.name].filter(Boolean).join(" · ");
+    refresh(view);
+  }
+  function refresh(view) {
+    renderNav(view);
+    renderTable(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+  });
+  $("as-note-save").addEventListener("click", saveSessionNote);
+  $("as-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

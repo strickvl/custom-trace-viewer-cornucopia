@@ -40,15 +40,20 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 
 | Viewer | Data | What it does |
 | --- | --- | --- |
-| [`symbol-string`](viewers/symbol-string.html) | Single session | Compresses the entire run into one line of SVG glyphs with refused tools struck through in red. Click any glyph to inspect its reasoning, inputs, and outputs, and save a note on that step. |
-| [`comic-strip`](viewers/comic-strip.html) | Single session | Draws each step as a comic panel with a stick-figure agent. Refused tools catch fire and over-limit refunds raise a warning. Click any panel to inspect the raw step and note it. |
+| [`symbol-string`](viewers/symbol-string.html) | Single session | Compresses the entire run into one line of SVG glyphs with refused tools struck through in red. Click any glyph to inspect and annotate its reasoning, inputs, and outputs. |
+| [`comic-strip`](viewers/comic-strip.html) | Single session | Draws each step as a comic panel with a stick-figure agent. Refused tools catch fire and over-limit refunds raise a warning. Click any panel to inspect and annotate the raw step. |
+| [`cost-skyline`](viewers/cost-skyline.html) | Single session | Draws LLM calls as lit-window skyline buildings (height = tokens, roof = output tokens, width = duration) above an underground tool subway rail (green stations for ok, red `×` for refused). Click any building or station to inspect and note it. |
+| [`argument-sheet`](viewers/argument-sheet.html) | Single session | Flattens every tool call into a sortable spreadsheet with clickable argument pills (anchored to `/inputs/<key>`) and highlights odd or refused arguments. |
+| [`pixel-office-replay`](viewers/pixel-office-replay.html) | Single session | Animates a 16-bit pixel robot walking across the office desks touched by the run (`Play`, `⏮`/`⏭`, speed `1×`/`2×`/`4×`). Past moves fade to faint footprints, refused desks flash red, and clicking any desk inspects and annotates that step. |
 
 ### Find bugs
 
 | Viewer | Data | What it does |
 | --- | --- | --- |
-| [`said-versus-did`](viewers/said-versus-did.html) | Single session | Places reply claims on the left and tool receipts on the right, joined by SVG lines. Unbacked promises, contradicted refunds, and leaked internal details glow red; click **Flag claim** to save a span note on those exact characters. |
-| [`find-the-first-wrong-step`](viewers/find-the-first-wrong-step.html) | Single session | Lists every step in order while keeping the final reply behind a curtain (with a **Show everything** escape hatch). Pick the earliest wrong step to lift the curtain; saves via `kitaru.answer("first_failure", ...)` when opened in a `first_failure` investigation so it feeds Kitaru's failure matrix. |
+| [`find-the-first-wrong-step`](viewers/find-the-first-wrong-step.html) | Single session | Draws each step as visual fact chips while keeping the final reply behind a curtain (with a **Show everything** escape hatch). One click marks the first wrong step, lifts the curtain, and saves via `kitaru.answer("first_failure", ...)` when opened in a `first_failure` investigation so it feeds Kitaru's failure matrix. |
+| [`said-versus-did`](viewers/said-versus-did.html) | Single session | Places reply claims on the left and tool receipts on the right, joined by SVG lines, with a **Full conversation** tab for the chronological trace. Click **Flag claim** to save a span note on those exact characters. |
+| [`policy-ruler`](viewers/policy-ruler.html) | Single session | Plots days since delivery against the return window and refund amount against the approval limit on SVG rulers, plus rule tiles for duplicate refunds, final sale, and reply privacy leaks. |
+| [`what-the-model-saw`](viewers/what-the-model-saw.html) | Single session | Switches across each LLM call tab to freeze the exact prompt in front of the model, badge tool results added since the prior call, and lock away later steps that had not happened yet. |
 
 ### Judge tone and wording
 

@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What the model saw</title>
+<!--
+  What the model saw: freeze the trace at one LLM call to inspect the exact
+  prompt in front of the model at that moment, what just entered the prompt
+  since the prior call, and what had not happened yet.
+-->
+<style>
+.ms-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.ms-top { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.ms-top-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.ms-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ms-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.ms-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+.ms-nav { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--kv-ink-2); font-variant-numeric: tabular-nums; }
+.ms-q-bar { display: grid; gap: 4px; }
+.ms-q-seg { border: 0; padding: 4px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.ms-q-seg i { display: block; width: 100%; height: 4px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.ms-q-seg:hover i { transform: scaleY(1.5); }
+.ms-q-seg.ms-v-acceptable i { background: var(--kv-good); }
+.ms-q-seg.ms-v-uncertain i { background: var(--kv-warn); }
+.ms-q-seg.ms-v-problematic i { background: var(--kv-bad); }
+.ms-q-seg.ms-current i { height: 6px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.ms { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .ms { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.ms-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ms-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+/* Single clean call-selector strip (no redundant range slider) */
+.ms-picker { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.ms-call-tab { flex: 1; min-width: 120px; text-align: left; border: 1px solid var(--kv-border); border-radius: 9px; padding: 8px 10px; background: var(--kv-card); cursor: pointer; display: flex; flex-direction: column; gap: 2px; transition: border-color 120ms ease, background 120ms ease; }
+.ms-call-tab:hover { border-color: var(--kv-brand); }
+.ms-call-tab.ms-active { border-color: var(--kv-brand); background: var(--kv-brand-soft); box-shadow: 0 0 0 1px var(--kv-brand); }
+.ms-call-k { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--kv-ink-3); display: flex; justify-content: space-between; gap: 6px; }
+.ms-call-tab.ms-active .ms-call-k { color: var(--kv-brand); }
+.ms-call-v { font-size: 12.5px; font-weight: 600; color: var(--kv-ink); }
+
+/* Prompt window frame */
+.ms-frame { border: 1px solid var(--kv-border); border-radius: 10px; background: var(--kv-subtle); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.ms-frame-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ms-frame-title { font-size: 13px; font-weight: 650; color: var(--kv-ink); }
+.ms-meter { display: flex; flex-direction: column; gap: 6px; }
+.ms-bar { display: flex; height: 9px; border-radius: 999px; overflow: hidden; background: var(--kv-border); gap: 2px; }
+.ms-bar-seg { height: 100%; }
+.ms-c-sys { background: #7c6bd6; }
+.ms-c-user { background: #2a6fb0; }
+.ms-c-tool { background: #2f9e64; }
+.ms-c-bad { background: var(--kv-bad); }
+.ms-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--kv-ink-3); }
+.ms-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.ms-swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+.ms-stack { display: flex; flex-direction: column; gap: 8px; }
+.ms-block { border: 1px solid var(--kv-border); border-radius: 9px; padding: 10px 12px; background: var(--kv-card); display: flex; flex-direction: column; gap: 5px; }
+.ms-block.ms-b-new { border-color: color-mix(in srgb, var(--kv-good) 45%, var(--kv-border)); background: color-mix(in srgb, var(--kv-good) 5%, var(--kv-card)); }
+.ms-block.ms-b-bad { border-color: color-mix(in srgb, var(--kv-bad) 60%, var(--kv-border)); background: color-mix(in srgb, var(--kv-bad) 6%, var(--kv-card)); }
+.ms-block.ms-b-out { border-color: var(--kv-brand); background: var(--kv-brand-soft); }
+.ms-block-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.ms-block-role { font-weight: 650; color: var(--kv-ink); text-transform: uppercase; letter-spacing: 0.04em; font-size: 10.5px; }
+.ms-pill-new { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--kv-good) 16%, var(--kv-card)); color: var(--kv-good); }
+.ms-pill-bad { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--kv-bad) 16%, var(--kv-card)); color: var(--kv-bad); }
+.ms-block-body { font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ms-block-mono { font: 12px/1.45 var(--kv-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--kv-ink-2); margin: 0; }
+.ms-sys-det > summary { cursor: pointer; font-size: 12px; color: var(--kv-ink-2); }
+
+/* Future steps locked out — makes the contrast with the full trace obvious */
+.ms-future { border: 1.5px dashed var(--kv-border); border-radius: 10px; padding: 10px 12px; background: repeating-linear-gradient(-45deg, var(--kv-subtle), var(--kv-subtle) 8px, color-mix(in srgb, var(--kv-border) 35%, var(--kv-subtle)) 8px, color-mix(in srgb, var(--kv-border) 35%, var(--kv-subtle)) 9px); display: flex; flex-direction: column; gap: 6px; }
+.ms-future-head { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--kv-ink-3); }
+.ms-future-list { display: flex; gap: 6px; flex-wrap: wrap; }
+.ms-future-chip { font-size: 11.5px; padding: 3px 9px; border-radius: 6px; background: var(--kv-card); border: 1px dashed var(--kv-border); color: var(--kv-ink-3); }
+
+.ms-compose { display: flex; flex-direction: column; gap: 6px; }
+.ms-compose textarea { min-height: 76px; resize: vertical; }
+.ms-notes { display: flex; flex-direction: column; gap: 8px; }
+.ms-notes:empty { display: none; }
+.ms-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.ms-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.ms-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.ms-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ms-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.ms-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="ms-wrap">
+  <div class="ms-top">
+    <div class="ms-top-row">
+      <header class="ms-head"><h1 id="ms-title"></h1><div class="ms-meta" id="ms-meta"></div></header>
+      <nav class="ms-nav" id="ms-nav" hidden></nav>
+    </div>
+    <div class="ms-q-bar" id="ms-q-bar" hidden></div>
+  </div>
+  <div class="ms">
+    <main class="ms-main">
+      <section class="ms-picker" id="ms-picker"></section>
+      <section class="ms-frame" id="ms-frame"></section>
+      <section id="ms-out"></section>
+      <section id="ms-future"></section>
+    </main>
+    <aside class="ms-side">
+      <section class="ms-compose" id="ms-compose">
+        <label class="kv-label" for="ms-note-input">Session note</label>
+        <textarea class="kv-input" id="ms-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="ms-note-save">Save note</button></div>
+      </section>
+      <section class="ms-notes" id="ms-notes"></section>
+      <div class="ms-foot" id="ms-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const selected = kitaru.sessionText("output");
+    if (selected) return { ...selected, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+
+  function buildStops(view) {
+    const llms = view.nodes.filter((n) => n.node_type === "llm_call");
+    const tools = view.nodes.filter((n) => n.node_type === "tool_call");
+    return llms.map((llm, idx) => {
+      const llmPos = view.nodes.indexOf(llm);
+      const prevLlmPos = idx > 0 ? view.nodes.indexOf(llms[idx - 1]) : -1;
+      const priorTools = tools.filter((t) => view.nodes.indexOf(t) < llmPos);
+      const newToolIds = new Set(priorTools.filter((t) => view.nodes.indexOf(t) > prevLlmPos).map((t) => t.id));
+      const futureTools = tools.filter((t) => view.nodes.indexOf(t) > llmPos);
+      const nextTool = futureTools[0] && (llms[idx + 1] ? view.nodes.indexOf(futureTools[0]) < view.nodes.indexOf(llms[idx + 1]) : true) ? futureTools[0] : null;
+      return {
+        index: idx,
+        llm,
+        shortLabel: nextTool ? `→ ${(nextTool.tool_name || nextTool.name).replaceAll("_", " ")}` : "→ final reply",
+        priorTools,
+        newToolIds,
+        futureTools,
+        nextTool,
+      };
+    });
+  }
+
+  let stops = [];
+  let stopIdx = 0;
+  let editingId = null;
+
+  function renderNav(view) {
+    const nav = $("ms-nav");
+    const bar = $("ms-q-bar");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; bar.hidden = true; nav.replaceChildren(); bar.replaceChildren(); return; }
+    nav.hidden = false; bar.hidden = false;
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    nav.replaceChildren(prev, el("span", "", `Session ${inv.position + 1} of ${inv.sessions.length}`), next);
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    bar.replaceChildren(...inv.sessions.map((s) => {
+      const seg = el("button", `ms-q-seg${s.position === inv.position ? " ms-current" : ""}${s.verdict ? ` ms-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      return seg;
+    }));
+  }
+
+  function renderPicker(view) {
+    const box = $("ms-picker");
+    if (!stops.length) { box.replaceChildren(el("div", "kv-hint", "No LLM calls in this session.")); return; }
+    box.replaceChildren(...stops.map((s, i) => {
+      const btn = el("button", `ms-call-tab${i === stopIdx ? " ms-active" : ""}`);
+      const tokIn = s.llm.tokens?.input_tokens;
+      const top = el("div", "ms-call-k");
+      top.append(el("span", "", `Call ${i + 1}`), el("span", "", tokIn ? `${tokIn} tok` : ""));
+      btn.append(top, el("div", "ms-call-v", s.shortLabel));
+      btn.addEventListener("click", () => { stopIdx = i; renderStop(view); });
+      return btn;
+    }));
+  }
+
+  function renderStop(view) {
+    renderPicker(view);
+    const cur = stops[stopIdx];
+    if (!cur) { $("ms-frame").replaceChildren(); $("ms-out").replaceChildren(); $("ms-future").replaceChildren(); return; }
+
+    const ticket = readTicket(view);
+    const sys = kitaru.nodeText(cur.llm, "system");
+    const sysLen = sys?.text?.length || 600;
+    const userLen = ticket.body.length || 120;
+    const toolBlocks = cur.priorTools.map((t) => ({
+      node: t,
+      len: JSON.stringify(t.outputs || {}).length,
+      refused: isRefused(t),
+      isNew: cur.newToolIds.has(t.id),
+    }));
+    const totalChars = sysLen + userLen + toolBlocks.reduce((a, b) => a + b.len, 0);
+    const tokIn = cur.llm.tokens?.input_tokens;
+
+    // 1. Prompt frame header + context-composition bar
+    const fHead = el("div", "ms-frame-head");
+    fHead.append(el("span", "ms-frame-title", `Inside the model's prompt at Call ${stopIdx + 1}${tokIn ? ` (${tokIn.toLocaleString()} input tokens)` : ""}`));
+    if (view.capabilities.can_write) {
+      const btn = el("button", "kv-btn", "Note this call");
+      btn.addEventListener("click", () => kitaru.ui.compose({ kind: "node", selector: { node_id: cur.llm.id, path: null, span: null }, element: btn }, { title: `Note on Call ${stopIdx + 1}` }));
+      fHead.append(btn);
+    }
+
+    const bar = el("div", "ms-bar");
+    const addSeg = (cls, chars, title) => {
+      const s = el("div", `ms-bar-seg ${cls}`);
+      s.style.flex = String(Math.max(1, chars));
+      s.title = title;
+      bar.append(s);
+    };
+    addSeg("ms-c-sys", sysLen, `System prompt (~${Math.round(sysLen / 4)} tok)`);
+    addSeg("ms-c-user", userLen, `Customer email (~${Math.round(userLen / 4)} tok)`);
+    for (const tb of toolBlocks) addSeg(tb.refused ? "ms-c-bad" : "ms-c-tool", tb.len, `${tb.node.tool_name || tb.node.name} (~${Math.round(tb.len / 4)} tok)`);
+    const legend = el("div", "ms-legend");
+    const addLeg = (cls, text) => { const s = el("span"); s.append(el("i", `ms-swatch ${cls}`), document.createTextNode(text)); legend.append(s); };
+    addLeg("ms-c-sys", `System ${Math.round((sysLen / totalChars) * 100)}%`);
+    addLeg("ms-c-user", `Email ${Math.round((userLen / totalChars) * 100)}%`);
+    if (toolBlocks.length) addLeg(toolBlocks.some((t) => t.refused) ? "ms-c-bad" : "ms-c-tool", `${toolBlocks.length} tool result${toolBlocks.length === 1 ? "" : "s"}`);
+    const meter = el("div", "ms-meter");
+    meter.append(bar, legend);
+
+    const stack = el("div", "ms-stack");
+    if (sys) {
+      const b = el("div", "ms-block");
+      const det = el("details", "ms-sys-det");
+      det.append(el("summary", "", `System instructions (${sys.text.length} chars — click to expand)`));
+      const body = el("div", "ms-block-body");
+      body.style.paddingTop = "6px";
+      kitaru.renderText(body, { text: sys.text, nodeId: cur.llm.id, path: sys.path });
+      det.append(body);
+      det.addEventListener("toggle", () => kitaru.reportSize());
+      b.append(det);
+      stack.append(b);
+    }
+
+    const userBlock = el("div", `ms-block${stopIdx === 0 ? " ms-b-new" : ""}`);
+    const uHead = el("div", "ms-block-head");
+    uHead.append(el("span", "ms-block-role", `${ticket.name}'s email`));
+    if (stopIdx === 0) uHead.append(el("span", "ms-pill-new", "New at call 1"));
+    userBlock.append(uHead, el("div", "ms-block-body", ticket.body));
+    stack.append(userBlock);
+
+    for (const tb of toolBlocks) {
+      const cls = `ms-block${tb.refused ? " ms-b-bad" : tb.isNew ? " ms-b-new" : ""}`;
+      const b = kitaru.mark(el("div", cls), { nodeId: tb.node.id, kind: "node" });
+      const head = el("div", "ms-block-head");
+      head.append(el("span", "ms-block-role", `Tool result · ${tb.node.tool_name || tb.node.name}`));
+      if (tb.refused) head.append(el("span", "ms-pill-bad", tb.isNew ? `Refused · new at call ${stopIdx + 1}` : "Refused"));
+      else if (tb.isNew) head.append(el("span", "ms-pill-new", `New since call ${stopIdx}`));
+      else head.append(el("span", "", "already in prompt"));
+      b.append(head, el("pre", "ms-block-mono", JSON.stringify(tb.node.outputs, null, 2)));
+      stack.append(b);
+    }
+
+    $("ms-frame").replaceChildren(fHead, meter, stack);
+
+    // 2. What the model decided with ONLY that prompt
+    const outBlock = el("div", "ms-block ms-b-out");
+    const outHead = el("div", "ms-block-head");
+    outHead.append(el("span", "ms-block-role", cur.nextTool ? `Decision at Call ${stopIdx + 1} → ${cur.nextTool.tool_name || cur.nextTool.name}` : `Decision at Call ${stopIdx + 1} → Final customer reply`));
+    outBlock.append(outHead);
+    const reasoning = kitaru.nodeText(cur.llm, "reasoning");
+    if (reasoning) {
+      const r = el("div", "ms-block-body");
+      kitaru.renderText(r, { text: reasoning.text, nodeId: cur.llm.id, path: reasoning.path });
+      outBlock.append(r);
+    }
+    if (cur.nextTool) {
+      outBlock.append(el("pre", "ms-block-mono", `arguments: ${JSON.stringify(cur.nextTool.inputs)}`));
+    } else {
+      const reply = readReply(view);
+      const rep = el("div", "ms-block-body");
+      if (reply) kitaru.renderText(rep, { text: reply.text, nodeId: reply.nodeId, path: reply.path });
+      outBlock.append(rep);
+    }
+    $("ms-out").replaceChildren(outBlock);
+
+    // 3. Future steps hidden from the model at this moment
+    const laterTools = cur.futureTools.filter((t) => t !== cur.nextTool);
+    const hasFuture = laterTools.length > 0 || Boolean(cur.nextTool);
+    if (hasFuture) {
+      const fBox = el("div", "ms-future");
+      fBox.append(el("div", "ms-future-head", `Not in the model's prompt yet at Call ${stopIdx + 1} (happens later)`));
+      const list = el("div", "ms-future-list");
+      if (cur.nextTool) list.append(el("span", "ms-future-chip", `${cur.nextTool.tool_name || cur.nextTool.name} result`));
+      for (const ft of laterTools) list.append(el("span", "ms-future-chip", ft.tool_name || ft.name));
+      if (stopIdx < stops.length - 1) list.append(el("span", "ms-future-chip", "Final customer reply"));
+      fBox.append(list);
+      $("ms-future").replaceChildren(fBox);
+    } else {
+      $("ms-future").replaceChildren();
+    }
+    kitaru.reportSize();
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("ms-note-input").disabled = !canWrite;
+    $("ms-note-save").disabled = !canWrite;
+    $("ms-compose").hidden = !canWrite;
+
+    const box = $("ms-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "ms-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "ms-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "ms-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "ms-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "ms-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("ms-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I reviewed session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in what-the-model-saw and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("ms-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("ms-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("ms-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    $("ms-note-input").value = "";
+    const ticket = readTicket(view);
+    stops = buildStops(view);
+    // Open on the call right before a refused tool (or second-to-last call) so both past context and locked future steps are immediately visible.
+    const beforeBad = stops.findIndex((s) => s.nextTool && isRefused(s.nextTool));
+    stopIdx = beforeBad !== -1 ? beforeBad : Math.max(0, stops.length - 2);
+    $("ms-title").textContent = ticket.subject;
+    $("ms-meta").textContent = [ticket.ticket, ticket.name, `${stops.length} model calls`].filter(Boolean).join(" · ");
+    refresh(view);
+  }
+  function refresh(view) {
+    renderNav(view);
+    renderStop(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+    else if (event.key === "[" && stopIdx > 0) { stopIdx--; renderStop(kitaru.view); }
+    else if (event.key === "]" && stopIdx < stops.length - 1) { stopIdx++; renderStop(kitaru.view); }
+  });
+  $("ms-note-save").addEventListener("click", saveSessionNote);
+  $("ms-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

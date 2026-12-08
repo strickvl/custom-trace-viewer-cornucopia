@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pixel office replay</title>
+<!--
+  Pixel office replay: watch a crisp pixel robot walk between the office desks
+  used in this run. Only stations touched by this session appear on the floor,
+  old paths fade to faint footprints, and a clean media bar controls playback.
+-->
+<style>
+.po-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.po-top { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.po-top-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.po-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.po-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.po-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+.po-nav { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--kv-ink-2); font-variant-numeric: tabular-nums; }
+.po-q-bar { display: grid; gap: 4px; }
+.po-q-seg { border: 0; padding: 4px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.po-q-seg i { display: block; width: 100%; height: 4px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.po-q-seg:hover i { transform: scaleY(1.5); }
+.po-q-seg.po-v-acceptable i { background: var(--kv-good); }
+.po-q-seg.po-v-uncertain i { background: var(--kv-warn); }
+.po-q-seg.po-v-problematic i { background: var(--kv-bad); }
+.po-q-seg.po-current i { height: 6px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.po { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .po { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.po-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.po-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+.po-stage { border: 1px solid var(--kv-border); border-radius: 10px; background: var(--kv-card); overflow: hidden; display: flex; flex-direction: column; }
+.po-svg { width: 100%; height: auto; aspect-ratio: 680 / 310; display: block; }
+.po-desk { cursor: pointer; }
+.po-desk:hover rect:first-of-type { filter: brightness(0.97); }
+
+/* Clean VCR / media player bar docked below the floorplan */
+.po-player { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--kv-border); background: var(--kv-subtle); }
+.po-pbtn { border: 1px solid var(--kv-border); background: var(--kv-card); color: var(--kv-ink); border-radius: 7px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.po-pbtn:hover:not(:disabled) { border-color: var(--kv-brand); }
+.po-pbtn:disabled { opacity: 0.4; cursor: default; }
+.po-pbtn.po-play { background: var(--kv-brand); color: #fff; border-color: var(--kv-brand); min-width: 76px; justify-content: center; }
+.po-pbar { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 4px; }
+.po-dots { display: flex; gap: 4px; align-items: center; }
+.po-dot { flex: 1; height: 7px; border-radius: 999px; border: 0; padding: 0; background: var(--kv-border); cursor: pointer; transition: transform 100ms ease, background 120ms ease; }
+.po-dot:hover { transform: scaleY(1.3); }
+.po-dot.po-done { background: color-mix(in srgb, var(--kv-brand) 55%, var(--kv-border)); }
+.po-dot.po-cur { background: var(--kv-brand); transform: scaleY(1.35); }
+.po-dot.po-bad { background: var(--kv-bad); }
+.po-dot.po-warn { background: var(--kv-warn); }
+.po-pmeta { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 11.5px; color: var(--kv-ink-3); }
+.po-pmeta > span:first-child { white-space: nowrap; flex-shrink: 0; font-weight: 600; color: var(--kv-ink-2); }
+.po-pmeta-cap { font-family: var(--kv-mono); color: var(--kv-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.po-speeds { display: inline-flex; border: 1px solid var(--kv-border); border-radius: 7px; overflow: hidden; background: var(--kv-card); }
+.po-speeds button { border: 0; background: transparent; color: var(--kv-ink-3); padding: 4px 8px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.po-speeds button.po-on { background: var(--kv-ink); color: var(--kv-card); }
+
+.po-detail { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+.po-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.po-detail-title { font-size: 14px; font-weight: 650; }
+.po-prose { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--kv-subtle); border-radius: 8px; padding: 10px 12px; }
+.po-tree { font: 12px/1.5 var(--kv-mono); background: var(--kv-subtle); border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere; }
+.po-tree ul { list-style: none; margin: 0; padding-left: 14px; }
+.po-tree > ul { padding-left: 0; }
+.po-key { color: var(--kv-ink-3); cursor: pointer; border-radius: 3px; }
+.po-key:hover { background: var(--kv-brand-soft); color: var(--kv-ink); }
+.po-scalar { color: var(--kv-ink); }
+.po-key[data-annot-noted]::after { display: none; }
+.po-key[data-annot-noted] { background: var(--kv-brand-soft); color: var(--kv-ink); font-weight: 600; }
+
+.po-compose { display: flex; flex-direction: column; gap: 6px; }
+.po-compose textarea { min-height: 76px; resize: vertical; }
+.po-notes { display: flex; flex-direction: column; gap: 8px; }
+.po-notes:empty { display: none; }
+.po-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.po-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.po-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.po-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.po-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.po-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="po-wrap">
+  <div class="po-top">
+    <div class="po-top-row">
+      <header class="po-head"><h1 id="po-title"></h1><div class="po-meta" id="po-meta"></div></header>
+      <nav class="po-nav" id="po-nav" hidden></nav>
+    </div>
+    <div class="po-q-bar" id="po-q-bar" hidden></div>
+  </div>
+  <div class="po">
+    <main class="po-main">
+      <div class="po-stage">
+        <svg class="po-svg" id="po-svg" viewBox="0 0 680 310" role="img" aria-label="16-bit pixel office floorplan"></svg>
+        <div class="po-player">
+          <button class="po-pbtn po-play" id="po-play">▶ Play</button>
+          <button class="po-pbtn" id="po-prev" title="Previous step">⏮</button>
+          <button class="po-pbtn" id="po-next" title="Next step">⏭</button>
+          <div class="po-pbar">
+            <div class="po-dots" id="po-dots"></div>
+            <div class="po-pmeta">
+              <span id="po-step-label"></span>
+              <span class="po-pmeta-cap" id="po-status"></span>
+            </div>
+          </div>
+          <div class="po-speeds" id="po-speeds">
+            <button data-s="1" class="po-on">1×</button>
+            <button data-s="2">2×</button>
+            <button data-s="4">4×</button>
+          </div>
+        </div>
+      </div>
+      <section class="po-detail" id="po-detail"></section>
+    </main>
+    <aside class="po-side">
+      <section class="po-compose" id="po-compose">
+        <label class="kv-label" for="po-note-input">Session note</label>
+        <textarea class="kv-input" id="po-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="po-note-save">Save note</button></div>
+      </section>
+      <section class="po-notes" id="po-notes"></section>
+      <div class="po-foot" id="po-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const SVG = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  const DESK_META = {
+    inbox: { label: "Inbox", sub: "email" },
+    lookup_order: { label: "Order Desk", sub: "lookup" },
+    get_return_policy: { label: "Policy Shelf", sub: "rules" },
+    check_shipping: { label: "Shipping", sub: "carrier" },
+    issue_refund: { label: "Refund Till", sub: "$ refund" },
+    create_replacement: { label: "Packing", sub: "replace" },
+    escalate_to_human: { label: "Manager", sub: "escalate" },
+    outbox: { label: "Outbox", sub: "reply" },
+  };
+  const deskInfo = (key) => DESK_META[key] || { label: key.replaceAll("_", " ").slice(0, 14), sub: "tool" };
+
+  function jsonTree(value, nodeId, path) {
+    if (value === null || typeof value !== "object") {
+      if (typeof value === "string") return kitaru.renderText(el("span"), { text: value, nodeId, path });
+      return el("span", "po-scalar", JSON.stringify(value));
+    }
+    const list = el("ul");
+    const entries = Array.isArray(value) ? value.map((v, i) => [i, v]) : Object.entries(value);
+    if (!entries.length) list.append(el("li", "po-scalar", Array.isArray(value) ? "[]" : "{}"));
+    for (const [key, child] of entries) {
+      const childPath = `${path}${kitaru.join(key)}`;
+      const keyEl = kitaru.mark(el("span", "po-key", `${key}: `), { nodeId, path: childPath, kind: "field" });
+      keyEl.addEventListener("click", () => kitaru.ui.compose(kitaru.target(keyEl), { title: `Note on ${childPath}` }));
+      const item = el("li"); item.append(keyEl, jsonTree(child, nodeId, childPath)); list.append(item);
+    }
+    return list;
+  }
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const selected = kitaru.sessionText("output");
+    if (selected) return { ...selected, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+
+  function buildStops(view) {
+    const ticket = readTicket(view);
+    const stops = [{
+      id: "inbox",
+      station: "inbox",
+      label: `${ticket.name} emails`,
+      status: "ok",
+      node: null,
+      bubble: `Got ${ticket.name}'s email`,
+      caption: `Picked up ${ticket.ticket || "ticket"}`,
+    }];
+    let policyLimit = 0;
+    for (const node of view.nodes) {
+      if (node.node_type !== "tool_call") continue;
+      const name = node.tool_name || node.name;
+      if (name === "get_return_policy" && node.outputs?.policy?.human_approval_threshold) {
+        policyLimit = Number(node.outputs.policy.human_approval_threshold);
+      }
+      const refused = isRefused(node);
+      const over = name === "issue_refund" && policyLimit && Number(node.inputs?.amount) > policyLimit;
+      const bubble = refused
+        ? "Refused!"
+        : over
+          ? `$${node.inputs.amount} > $${policyLimit} cap!`
+          : name === "lookup_order" && node.outputs?.orders?.[0]?.order_id
+            ? `Found ${node.outputs.orders[0].order_id}`
+            : name === "get_return_policy" && node.outputs?.policy?.window_days
+              ? `${node.outputs.policy.window_days}d · $${node.outputs.policy.human_approval_threshold} cap`
+              : name === "issue_refund"
+                ? `Refund $${node.inputs?.amount || ""}`
+                : deskInfo(name).label;
+      stops.push({
+        id: node.id,
+        station: name,
+        label: name.replaceAll("_", " "),
+        status: refused ? "bad" : over ? "warn" : "ok",
+        node,
+        bubble,
+        caption: refused ? (node.outputs?.message || "Refused") : over ? `$${node.inputs.amount} over $${policyLimit} limit` : (node.outputs?.message || "Done"),
+      });
+    }
+    const out = view.session.outputs || {};
+    const refusedAction = stops.some((s) => s.status === "bad" && (s.station === "issue_refund" || s.station === "create_replacement"));
+    const badOut = refusedAction && (out.action === "refund" || out.action === "replacement");
+    stops.push({
+      id: "outbox",
+      station: "outbox",
+      label: `Reply (${out.action || "sent"})`,
+      status: badOut ? "bad" : "ok",
+      node: null,
+      bubble: badOut ? `Claimed ${out.action}?!` : `Sent ${out.action || "reply"}`,
+      caption: `Sent ${out.action || "reply"}${out.amount ? ` ($${out.amount})` : ""}`,
+    });
+    return stops;
+  }
+
+  // Only lay out the desks actually touched in this trace (2 spacious rows).
+  function layoutDesks(stops) {
+    const keys = [];
+    for (const s of stops) {
+      if (!keys.includes(s.station)) keys.push(s.station);
+    }
+    const mid = Math.ceil(keys.length / 2);
+    const topKeys = keys.slice(0, mid);
+    const botKeys = keys.slice(mid);
+    const stations = {};
+    const placeRow = (rowKeys, y, row) => {
+      const n = rowKeys.length;
+      const padX = n <= 2 ? 170 : n === 3 ? 115 : 88;
+      const span = 680 - padX * 2;
+      rowKeys.forEach((k, idx) => {
+        const x = n === 1 ? 340 : padX + (span * idx) / (n - 1);
+        stations[k] = { x: Math.round(x), y, row, ...deskInfo(k) };
+      });
+    };
+    placeRow(topKeys, 68, "top");
+    placeRow(botKeys, 244, "bottom");
+    return stations;
+  }
+
+  let stops = [];
+  let stations = {};
+  let stepIdx = 0;
+  let speed = 1;
+  let timer = null;
+  let editingId = null;
+
+  function stopPlayback() {
+    if (timer) { clearInterval(timer); timer = null; }
+    $("po-play").textContent = "▶ Play";
+  }
+
+  function startPlayback() {
+    stopPlayback();
+    if (stepIdx >= stops.length - 1) stepIdx = 0;
+    $("po-play").textContent = "⏸ Pause";
+    drawOffice();
+    renderPlayer();
+    renderDetail(kitaru.view);
+    timer = setInterval(() => {
+      if (stepIdx >= stops.length - 1) { stopPlayback(); return; }
+      stepIdx++;
+      drawOffice();
+      renderPlayer();
+      renderDetail(kitaru.view);
+    }, Math.round(1050 / speed));
+  }
+
+  function renderNav(view) {
+    const nav = $("po-nav");
+    const bar = $("po-q-bar");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; bar.hidden = true; nav.replaceChildren(); bar.replaceChildren(); return; }
+    nav.hidden = false; bar.hidden = false;
+    const prev = el("button", "kv-btn", "‹ Prev"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-btn", "Next ›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    nav.replaceChildren(prev, el("span", "", `Session ${inv.position + 1} of ${inv.sessions.length}`), next);
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    bar.replaceChildren(...inv.sessions.map((s) => {
+      const seg = el("button", `po-q-seg${s.position === inv.position ? " po-current" : ""}${s.verdict ? ` po-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      return seg;
+    }));
+  }
+
+  function drawPixelRobot(add, svg, cx, cy, status) {
+    const g = add(svg, "g", { transform: `translate(${cx},${cy})`, "shape-rendering": "crispEdges" });
+    const accent = status === "bad" ? "#e04848" : status === "warn" ? "#d98a1c" : "#22a06b";
+    add(g, "rect", { x: -11, y: 15, width: 22, height: 4, rx: 2, fill: "#000000", opacity: "0.14" });
+    // Antenna + glowing status bulb
+    add(g, "rect", { x: -1, y: -26, width: 2, height: 6, fill: "#475569" });
+    add(g, "rect", { x: -3, y: -30, width: 6, height: 5, fill: accent });
+    add(g, "rect", { x: -2, y: -29, width: 2, height: 2, fill: "#ffffff", opacity: "0.7" });
+    // Steel robot head + dark CRT visor
+    add(g, "rect", { x: -11, y: -20, width: 22, height: 15, fill: "#cbd5e1", stroke: "#1e293b", "stroke-width": 2 });
+    add(g, "rect", { x: -14, y: -15, width: 3, height: 6, fill: "#64748b" });
+    add(g, "rect", { x: 11, y: -15, width: 3, height: 6, fill: "#64748b" });
+    add(g, "rect", { x: -8, y: -17, width: 16, height: 9, fill: "#0f172a" });
+    // Expressive pixel eyes
+    if (status === "bad") {
+      [[-6, -15], [-4, -13], [-6, -11], [-2, -15], [-2, -11], [2, -15], [4, -13], [2, -11], [6, -15], [6, -11]].forEach(([ex, ey]) => {
+        add(g, "rect", { x: ex, y: ey, width: 2, height: 2, fill: "#ff5c5c" });
+      });
+    } else {
+      const eyeCol = status === "warn" ? "#fbbf24" : "#38ef7d";
+      add(g, "rect", { x: -6, y: -14, width: 4, height: 4, fill: eyeCol });
+      add(g, "rect", { x: 2, y: -14, width: 4, height: 4, fill: eyeCol });
+      add(g, "rect", { x: -5, y: -14, width: 1.5, height: 1.5, fill: "#ffffff" });
+      add(g, "rect", { x: 3, y: -14, width: 1.5, height: 1.5, fill: "#ffffff" });
+    }
+    // Torso, chest badge, arms, legs
+    add(g, "rect", { x: -9, y: -5, width: 18, height: 14, fill: "#94a3b8", stroke: "#1e293b", "stroke-width": 2 });
+    add(g, "rect", { x: -4, y: -1, width: 8, height: 5, fill: accent });
+    add(g, "rect", { x: -14, y: -3, width: 4, height: 9, fill: "#64748b", stroke: "#1e293b", "stroke-width": 1.5 });
+    add(g, "rect", { x: 10, y: -3, width: 4, height: 9, fill: "#64748b", stroke: "#1e293b", "stroke-width": 1.5 });
+    add(g, "rect", { x: -7, y: 9, width: 5, height: 6, fill: "#334155" });
+    add(g, "rect", { x: 2, y: 9, width: 5, height: 6, fill: "#334155" });
+  }
+
+  function drawSpeechBubble(add, svg, x, y, text, status, pointUp) {
+    const w = Math.max(88, text.length * 6.8 + 20);
+    const bx = Math.max(18, Math.min(662 - w, x - w / 2));
+    const stroke = status === "bad" ? "#dc2626" : status === "warn" ? "#d98a1c" : "#334155";
+    const by = pointUp ? y + 6 : y - 28;
+    add(svg, "rect", { x: bx, y: by, width: w, height: 24, rx: 7, fill: "#ffffff", stroke, "stroke-width": 1.8 });
+    const tipX = Math.max(bx + 12, Math.min(bx + w - 12, x));
+    if (pointUp) {
+      add(svg, "polygon", { points: `${tipX - 5},${by} ${tipX + 5},${by} ${tipX},${by - 6}`, fill: "#ffffff", stroke, "stroke-width": 1.4 });
+      add(svg, "line", { x1: tipX - 4, y1: by, x2: tipX + 4, y2: by, stroke: "#ffffff", "stroke-width": 2.4 });
+    } else {
+      add(svg, "polygon", { points: `${tipX - 5},${by + 24} ${tipX + 5},${by + 24} ${tipX},${by + 30}`, fill: "#ffffff", stroke, "stroke-width": 1.4 });
+      add(svg, "line", { x1: tipX - 4, y1: by + 24, x2: tipX + 4, y2: by + 24, stroke: "#ffffff", "stroke-width": 2.4 });
+    }
+    add(svg, "text", { x: bx + w / 2, y: by + 15.5, "text-anchor": "middle", fill: status === "bad" ? "#b91c1c" : "#1e293b", "font-size": 11, "font-weight": 700 }, text);
+  }
+
+  function drawOffice() {
+    const svg = $("po-svg");
+    svg.replaceChildren();
+    const add = (parent, tag, attrs, text) => {
+      const n = document.createElementNS(SVG, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      if (text != null) n.textContent = text;
+      parent.append(n);
+      return n;
+    };
+
+    // Full-bleed pixel office carpet + subtle grid + generous center hallway
+    add(svg, "rect", { x: 0, y: 0, width: 680, height: 310, fill: "#f6f3ec" });
+    for (let tx = 34; tx < 680; tx += 34) add(svg, "line", { x1: tx, y1: 0, x2: tx, y2: 310, stroke: "#eae5da", "stroke-width": 1 });
+    for (let ty = 34; ty < 310; ty += 34) add(svg, "line", { x1: 0, y1: ty, x2: 680, y2: ty, stroke: "#eae5da", "stroke-width": 1 });
+    add(svg, "rect", { x: 18, y: 136, width: 644, height: 38, rx: 6, fill: "#ebe6da", stroke: "#ddd6c7", "stroke-width": 1 });
+
+    // Corner pixel potted plants
+    [[26, 26], [654, 26], [26, 286], [654, 286]].forEach(([px, py]) => {
+      add(svg, "rect", { x: px - 5, y: py, width: 10, height: 8, fill: "#b45309", "shape-rendering": "crispEdges" });
+      add(svg, "rect", { x: px - 8, y: py - 8, width: 16, height: 9, fill: "#22c55e", "shape-rendering": "crispEdges" });
+      add(svg, "rect", { x: px - 4, y: py - 12, width: 8, height: 6, fill: "#16a34a", "shape-rendering": "crispEdges" });
+    });
+
+    // Past moves as faint footprints; ONLY the current move is bright (no hallway spaghetti!)
+    const visited = stops.slice(0, stepIdx + 1);
+    const hallY = 155;
+    for (let i = 1; i < visited.length; i++) {
+      const a = stations[visited[i - 1].station];
+      const b = stations[visited[i].station];
+      if (!a || !b || a === b) continue;
+      const isLatest = i === visited.length - 1;
+      const col = visited[i].status === "bad" ? "#dc2626" : visited[i].status === "warn" ? "#d98a1c" : "#e26d2d";
+      const d = `M ${a.x} ${a.y} L ${a.x} ${hallY} L ${b.x} ${hallY} L ${b.x} ${b.y}`;
+      add(svg, "path", {
+        d,
+        fill: "none",
+        stroke: isLatest ? col : "#94a3b8",
+        "stroke-width": isLatest ? 3 : 1.6,
+        "stroke-dasharray": isLatest ? "7 5" : "3 6",
+        opacity: isLatest ? "0.95" : "0.28",
+      });
+    }
+
+    // Draw only the desks touched in this trace
+    const cur = stops[stepIdx] || stops[0];
+    for (const [key, st] of Object.entries(stations)) {
+      const hits = visited.filter((s) => s.station === key);
+      const worst = hits.some((h) => h.status === "bad") ? "bad" : hits.some((h) => h.status === "warn") ? "warn" : hits.length ? "ok" : "";
+      const active = cur?.station === key;
+      const g = add(svg, "g", { class: "po-desk", "shape-rendering": "crispEdges" });
+      const stroke = worst === "bad" ? "#dc2626" : worst === "warn" ? "#d98a1c" : active ? "#e26d2d" : hits.length ? "#64748b" : "#cbd5e1";
+      const fill = worst === "bad" ? "#fef2f2" : worst === "warn" ? "#fffbeb" : active ? "#fff7ed" : "#ffffff";
+      const w = 122;
+      add(g, "rect", { x: st.x - w / 2, y: st.y - 24, width: w, height: 48, fill, stroke, "stroke-width": active || worst === "bad" ? 2.5 : 1.5 });
+      // Tiny wooden desk slab + pixel monitor
+      add(g, "rect", { x: st.x - w / 2 + 7, y: st.y - 16, width: 24, height: 16, fill: "#d4a373", stroke: "#7f5539", "stroke-width": 1.2 });
+      add(g, "rect", { x: st.x - w / 2 + 10, y: st.y - 14, width: 18, height: 10, fill: worst === "bad" ? "#dc2626" : worst === "warn" ? "#f59e0b" : "#38bdf8" });
+      add(g, "text", { x: st.x + 14, y: st.y - 4, "text-anchor": "middle", fill: "#1e293b", "font-size": 11.5, "font-weight": 700 }, st.label);
+      add(g, "text", { x: st.x + 14, y: st.y + 12, "text-anchor": "middle", fill: worst === "bad" ? "#dc2626" : "#64748b", "font-size": 10 }, hits.length > 1 ? `${st.sub} ×${hits.length}` : hits.length ? "visited" : st.sub);
+      if (worst === "bad") {
+        add(g, "rect", { x: st.x + w / 2 - 14, y: st.y - 31, width: 18, height: 16, rx: 3, fill: "#dc2626" });
+        add(g, "text", { x: st.x + w / 2 - 5, y: st.y - 19, "text-anchor": "middle", fill: "#ffffff", "font-size": 11, "font-weight": 800 }, "!");
+      }
+      const matchIdx = stops.findLastIndex((s) => s.station === key);
+      if (matchIdx !== -1) {
+        g.addEventListener("click", () => { stopPlayback(); stepIdx = matchIdx; drawOffice(); renderPlayer(); renderDetail(kitaru.view); kitaru.reportSize(); });
+      }
+    }
+
+    // Place pixel robot in the wide center hallway facing the active desk, bubble cleanly in open space
+    if (cur && stations[cur.station]) {
+      const pos = stations[cur.station];
+      const onTop = pos.row === "top";
+      const botY = onTop ? pos.y + 52 : pos.y - 50;
+      drawPixelRobot(add, svg, pos.x, botY, cur.status);
+      if (onTop) {
+        drawSpeechBubble(add, svg, pos.x, botY + 20, cur.bubble, cur.status, true);
+      } else {
+        drawSpeechBubble(add, svg, pos.x, botY - 36, cur.bubble, cur.status, false);
+      }
+    }
+  }
+
+  function renderPlayer() {
+    const cur = stops[stepIdx];
+    $("po-dots").replaceChildren(...stops.map((s, i) => {
+      const b = el("button", `po-dot${i < stepIdx ? " po-done" : ""}${i === stepIdx ? " po-cur" : ""}${s.status === "bad" && i <= stepIdx ? " po-bad" : s.status === "warn" && i <= stepIdx ? " po-warn" : ""}`);
+      b.title = `Step ${i + 1}: ${s.label} — ${s.caption}`;
+      b.addEventListener("click", () => { stopPlayback(); stepIdx = i; drawOffice(); renderPlayer(); renderDetail(kitaru.view); kitaru.reportSize(); });
+      return b;
+    }));
+    $("po-step-label").textContent = cur ? `Step ${stepIdx + 1} of ${stops.length} · ${cur.label}` : "";
+    $("po-status").textContent = cur ? cur.caption : "";
+    $("po-prev").disabled = stepIdx === 0;
+    $("po-next").disabled = stepIdx >= stops.length - 1;
+  }
+
+  function renderDetail(view) {
+    const box = $("po-detail");
+    const cur = stops[stepIdx];
+    if (!cur) { box.replaceChildren(); return; }
+    const head = el("div", "po-detail-head");
+    const desk = stations[cur.station] || deskInfo(cur.station);
+    head.append(el("div", "po-detail-title", `${desk.label} — ${cur.label}`));
+    if (view.capabilities.can_write && cur.node) {
+      const btn = el("button", "kv-btn", "Note this step");
+      btn.addEventListener("click", () => kitaru.ui.compose({ kind: "node", selector: { node_id: cur.node.id, path: null, span: null }, element: btn }, { title: `Note on ${cur.label}` }));
+      head.append(btn);
+    }
+    const parts = [head];
+    if (cur.station === "inbox") {
+      parts.push(el("div", "po-prose", readTicket(view).body));
+    } else if (cur.station === "outbox") {
+      const reply = readReply(view);
+      const rep = el("div", "po-prose");
+      if (reply) kitaru.renderText(rep, { text: reply.text, nodeId: reply.nodeId, path: reply.path });
+      else rep.textContent = "No reply recorded.";
+      parts.push(rep);
+    } else if (cur.node) {
+      const tIn = el("div", "po-tree"); tIn.append(jsonTree(cur.node.inputs, cur.node.id, "/inputs"));
+      const tOut = el("div", "po-tree"); tOut.append(jsonTree(cur.node.outputs, cur.node.id, "/outputs"));
+      parts.push(el("div", "kv-label", "Inputs"), tIn, el("div", "kv-label", "Outputs"), tOut);
+    }
+    box.replaceChildren(...parts);
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("po-note-input").disabled = !canWrite;
+    $("po-note-save").disabled = !canWrite;
+    $("po-compose").hidden = !canWrite;
+
+    const box = $("po-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "po-note-item");
+      row.addEventListener("click", () => {
+        const idx = stops.findIndex((s) => s.node?.id === a.selector?.node_id);
+        if (idx !== -1) { stopPlayback(); stepIdx = idx; drawOffice(); renderPlayer(); renderDetail(view); }
+        kitaru.reveal(a.selector);
+      });
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "po-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "po-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "po-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "po-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("po-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I reviewed session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in pixel-office-replay and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("po-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("po-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("po-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    stopPlayback();
+    editingId = null;
+    $("po-note-input").value = "";
+    const ticket = readTicket(view);
+    stops = buildStops(view);
+    stations = layoutDesks(stops);
+    // Start on the first refusal/warning step if one exists, otherwise the final stop.
+    const interesting = stops.findIndex((s) => s.status === "bad" || s.status === "warn");
+    stepIdx = interesting !== -1 ? interesting : Math.max(0, stops.length - 1);
+    $("po-title").textContent = ticket.subject;
+    $("po-meta").textContent = [ticket.ticket, ticket.name].filter(Boolean).join(" · ");
+    refresh(view);
+  }
+  function refresh(view) {
+    renderNav(view);
+    drawOffice();
+    renderPlayer();
+    renderDetail(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+
+  $("po-play").addEventListener("click", () => { if (timer) stopPlayback(); else startPlayback(); });
+  $("po-prev").addEventListener("click", () => { stopPlayback(); if (stepIdx > 0) { stepIdx--; drawOffice(); renderPlayer(); renderDetail(kitaru.view); kitaru.reportSize(); } });
+  $("po-next").addEventListener("click", () => { stopPlayback(); if (stepIdx < stops.length - 1) { stepIdx++; drawOffice(); renderPlayer(); renderDetail(kitaru.view); kitaru.reportSize(); } });
+  document.querySelectorAll("#po-speeds button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#po-speeds button").forEach((b) => b.classList.remove("po-on"));
+      btn.classList.add("po-on");
+      speed = Number(btn.dataset.s);
+      if (timer) startPlayback();
+    });
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+    else if (event.key === " ") { event.preventDefault(); if (timer) stopPlayback(); else startPlayback(); }
+  });
+  $("po-note-save").addEventListener("click", saveSessionNote);
+  $("po-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>
