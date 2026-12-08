@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local design notes and posting plans (never committed)
+design/
+
+# Generated local offline preview page
+preview.html
