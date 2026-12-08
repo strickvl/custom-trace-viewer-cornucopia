@@ -18,7 +18,7 @@ button { cursor: pointer; }
 body.clean .stage { grid-template-columns: minmax(0, 1fr); }
 body.clean aside, body.clean header .dev { display: none; }
 .frame { margin: 0 auto; width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-iframe { display: block; width: 100%; border: 0; min-height: 200px; }
+iframe { display: block; width: 100%; border: 0; min-height: calc(100vh - 82px); }
 aside { position: sticky; top: 62px; max-height: calc(100vh - 78px); overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
 aside h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink2); }
 .entry { border-top: 1px solid var(--line); padding: 7px 0; }

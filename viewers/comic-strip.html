@@ -35,7 +35,7 @@
 .cs-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
 .cs-meta { color: var(--kv-ink-3); font-size: 12.5px; }
 
-.cs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
+.cs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; }
 .cs-panel { position: relative; display: flex; flex-direction: column; text-align: left; padding: 0; border: 2px solid var(--kv-ink); border-radius: 6px; background: var(--kv-card); color: var(--kv-ink); cursor: pointer; overflow: hidden; transition: transform 120ms ease, box-shadow 120ms ease; }
 .cs-panel:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
 .cs-panel.cs-selected { border-color: var(--kv-brand); box-shadow: 0 0 0 2px var(--kv-brand-soft); }
@@ -52,7 +52,7 @@
 .cs-inspect-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .cs-inspect-title { font-size: 14px; font-weight: 600; }
 .cs-prose { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); }
-.cs-json { font: 12px/1.5 var(--kv-mono); white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); margin: 0; max-height: 220px; overflow: auto; color: var(--kv-ink-2); }
+.cs-json { font: 12px/1.5 var(--kv-mono); white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); margin: 0; color: var(--kv-ink-2); }
 
 .cs-compose { display: flex; flex-direction: column; gap: 6px; }
 .cs-compose textarea { min-height: 76px; resize: vertical; }
@@ -222,7 +222,7 @@
       title: `${ticket.name} writes`,
       kind: "customer",
       mood: "ok",
-      speech: clip(ticket.body.replace(/\s+/g, " "), 78),
+      speech: clip(ticket.body.replace(/\s+/g, " "), 140),
       node: null,
     }];
     let policyLimit = null;
@@ -242,7 +242,7 @@
         title: name.replaceAll("_", " "),
         kind: name,
         mood,
-        speech: overLimit ? `$${node.inputs.amount} refund (limit $${policyLimit})` : clip(summary, 78),
+        speech: overLimit ? `$${node.inputs.amount} refund (limit $${policyLimit})` : clip(summary, 140),
         node,
       });
     }
@@ -256,7 +256,7 @@
       title: `Replies (${out.action || "done"})`,
       kind: "reply",
       mood: finalMood,
-      speech: clip((reply?.text || "No reply recorded.").replace(/\s+/g, " "), 78),
+      speech: clip((reply?.text || "No reply recorded.").replace(/\s+/g, " "), 140),
       node: null,
     });
     return panels;
