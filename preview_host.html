@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
 <title>Kitaru custom trace viewer cornucopia (offline preview)</title>
 <style>
 :root { --bg: #f3f1ec; --card: #fff; --ink: #1a1714; --ink2: #6b6560; --line: #e5e2dc; --brand: #f17829; }
-/* No color-scheme here: a frame whose scheme differs from its host gets an opaque white canvas. */
+/* Match session_viewer.html's `light dark` color-scheme so host and iframe always agree and stay transparent in both OS light and dark modes. */
 :root[data-theme="dark"] { --bg: #121110; --card: #1c1a17; --ink: #f3efe9; --ink2: #b3aca4; --line: #34302b; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -175,11 +176,19 @@ aside h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink2
   $("viewer").addEventListener("change", open);
   $("target").addEventListener("change", open);
   $("width").addEventListener("change", () => { applyWidth(); open(); });
-  $("theme").addEventListener("click", () => {
-    const dark = document.documentElement.dataset.theme !== "dark";
+  const applyTheme = (theme, notifyFrame = true) => {
+    const dark = theme === "dark";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     $("theme").textContent = dark ? "Light" : "Dark";
-    post({ method: "ui/notifications/host-context-changed", params: { theme: dark ? "dark" : "light" } });
+    if (notifyFrame && frame.contentWindow) {
+      post({ method: "ui/notifications/host-context-changed", params: { theme: dark ? "dark" : "light" } });
+    }
+  };
+  const osDark = window.matchMedia("(prefers-color-scheme: dark)");
+  applyTheme(osDark.matches ? "dark" : "light", false);
+  osDark.addEventListener("change", (e) => applyTheme(e.matches ? "dark" : "light", true));
+  $("theme").addEventListener("click", () => {
+    applyTheme(document.documentElement.dataset.theme !== "dark" ? "dark" : "light", true);
   });
   $("reset").addEventListener("click", () => { store = { annotations: [], verdicts: {} }; persist(); open(); });
   $("clean").addEventListener("click", () => { const on = document.body.classList.toggle("clean"); $("clean").textContent = on ? "Show log" : "Hide log"; });

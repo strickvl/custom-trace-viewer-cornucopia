@@ -29,6 +29,7 @@ Generate the sample BrightCart returns fixtures and bundle the offline preview p
 
 ```bash
 uv run fixtures.py       # writes fixtures.json
+uv run bake.py           # bakes cross-session data into the 5 multi-run/judge viewers
 uv run build_preview.py  # writes preview.html using Kitaru's viewer runtime
 ```
 
@@ -56,6 +57,7 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 | [`what-the-model-saw`](viewers/what-the-model-saw.html) | Single session | Switches across each LLM call tab to freeze the exact prompt in front of the model, badge tool results added since the prior call, and lock away later steps that had not happened yet. |
 | [`tool-choice-swipe`](viewers/tool-choice-swipe.html) | Single session + queue memory | Physical swipe deck for rapid tool-choice triage (`A`/`S`/`D` or drag left/right). Swiping wrong lets you tap what the agent should have called instead, stacking discarded cards into left and right piles across the queue. |
 | [`predict-the-next-step`](viewers/predict-the-next-step.html) | Single session + queue memory | Vertical timeline with upcoming steps hidden as `?` slots. Guess the next move with keys `1`–`7`; expected moves advance automatically while surprises pause for a one-click note and build a visual surprise strip. |
+| [`inspectors-desk`](viewers/inspectors-desk.html) | Single session | Printed five-rule BrightCart policy booklet on the left, full ticket dossier on the right (customer email, verified order/policy/action facts, selectable agent reply), and rubber stamps (`A` approve, `H` hold, `D` deny) that ink the dossier and save the verdict. |
 
 ### Judge tone and wording
 
@@ -65,11 +67,21 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 | [`tone-map`](viewers/tone-map.html) | Single session + queue memory | Place each reply on a 2D square (`Stiff`↔`Human` by `Cold`↔`Warm`) with dot size scaled to word count. Clicking saves the tone note, infers the verdict from the zone, and draws a tone cloud plus average crosshair after five placements. |
 | [`red-pen-wall`](viewers/red-pen-wall.html) | Single session + queue memory | Proofreader's sheet with the red pen already in your hand: drag across words to save span notes immediately (`R` red, `G` green). Offending phrases drop onto a newspaper-clipping wall sized by how often they recur. |
 | [`rewrite-it`](viewers/rewrite-it.html) | Single session | Borderless editorial page for rewriting the reply into what you would actually send, paired with a DNA edit strip and live word-level tracked changes (auto-saves as you pause, `Esc` reverts). |
+| [`which-would-you-rather-receive`](viewers/which-would-you-rather-receive.html) | Baked comparison | Blind pairwise A/B judgment of two serif letter replies with zero rubric (`1`–`4` keys). Picking flips both cards, drops a wax seal on the winner, and builds a tally of your picks so far. |
 
 ### Compare and patterns
 
 | Viewer | Data | What it does |
 | --- | --- | --- |
+| [`diff-against-good`](viewers/diff-against-good.html) | Baked reference | Stacks a known-good reference run above the current session as two rail tracks that bend apart at the first divergence with a movable red map pin, plus a word-level reply diff below. |
 | [`failure-bingo`](viewers/failure-bingo.html) | Single session + queue memory | Printed 4×4 `Failure Bingo` card stamped with a giant bingo dauber cursor and translucent red ink marks (plus a `+ New failure mode` square) beside a saturation meter tracking how many new failure types each visited session uncovers. |
+| [`route-map`](viewers/route-map.html) | Baked batch | Hand-laid-out transit diagram of every tool transition across the batch, with line width and `×N` labels for run counts, red loop-the-loops on repeated calls, clickable runs per station or segment, and pushpin flags on the map. |
 
-More viewers coming across all five categories: **See the run**, **Find bugs**, **Judge tone and wording**, **Compare and patterns**, and **Calibrate judges and build checks**.
+### Calibrate judges and build checks
+
+| Viewer | Data | What it does |
+| --- | --- | --- |
+| [`beat-the-judge`](viewers/beat-the-judge.html) | Baked judge + queue memory | Judge Pass or Fail (`P`/`F`) while the LLM judge's ruling sits face down; your click stamps your call, flips the judge's card, flags disagreements, and builds an honest 2×2 scorecard. |
+| [`judge-on-trial`](viewers/judge-on-trial.html) | Baked judge | Numbered transcript of the LLM judge's rationale paired with raw trace exhibits. Mark each sentence `Wrong` or `Accurate`, click an exhibit to cite a contradiction, and record whether the judge got it right without altering the agent's verdict. |
+
+Three more viewers remain in the series: `read-aloud`, `sound`, and `from-notes-to-a-check`.

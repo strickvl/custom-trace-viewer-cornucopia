@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inspector's desk</title>
+<!--
+  Inspector's desk: printed rulebook on the left, full ticket dossier on the
+  right, rubber stamps at the bottom. Check each ticket against the five
+  BrightCart rules, click any broken rule to cite it, and stamp APPROVED,
+  HOLD, or DENIED directly onto the dossier.
+-->
+<style>
+.id-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.id-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.id-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.id-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.id-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.id-q-bar { display: grid; gap: 4px; }
+.id-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.id-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.id-q-seg:hover i { transform: scaleY(1.4); }
+.id-q-seg.id-v-acceptable i { background: var(--kv-good); }
+.id-q-seg.id-v-uncertain i { background: var(--kv-warn); }
+.id-q-seg.id-v-problematic i { background: var(--kv-bad); }
+.id-q-seg.id-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.id-grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .id-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.id-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.id-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+/* Two-part desk: Rulebook left, Ticket dossier right */
+.id-desk { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 920px) { .id-desk { grid-template-columns: minmax(0, 1fr); } }
+
+/* Printed Rulebook */
+.id-book { border: 1px solid var(--kv-border); border-radius: 8px; background: var(--kv-subtle); padding: 13px 13px 14px; display: flex; flex-direction: column; gap: 10px; }
+.id-book-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 2px double var(--kv-border); }
+.id-book-title { font: 11px/1.2 var(--kv-mono); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--kv-ink); }
+.id-book-rev { font: 10px/1 var(--kv-mono); color: var(--kv-ink-3); }
+.id-book-hint { font-size: 11px; color: var(--kv-ink-3); line-height: 1.35; }
+.id-rules { display: flex; flex-direction: column; gap: 6px; }
+.id-rule { text-align: left; border: 1px solid var(--kv-border); border-radius: 7px; background: var(--kv-card); padding: 8px 9px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; transition: border-color 120ms ease, background 120ms ease; }
+.id-rule:hover { border-color: var(--kv-ink-3); }
+.id-rule.id-cited { border-color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 8%, var(--kv-card)); }
+.id-rule-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.id-rule-num { font: 11px/1.2 var(--kv-mono); font-weight: 750; color: var(--kv-ink); }
+.id-rule-body { font-size: 11.5px; line-height: 1.4; color: var(--kv-ink-2); }
+.id-rule-ev { font: 10.5px/1.35 var(--kv-mono); color: var(--kv-ink-3); }
+.id-rule.id-cited .id-rule-ev { color: var(--kv-bad); }
+.id-badge { font: 9.5px/1 var(--kv-mono); font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 5px; border-radius: 4px; border: 1px solid var(--kv-border); color: var(--kv-ink-3); background: var(--kv-subtle); }
+.id-badge-ok { color: var(--kv-good); border-color: color-mix(in srgb, var(--kv-good) 45%, var(--kv-border)); background: color-mix(in srgb, var(--kv-good) 8%, var(--kv-card)); }
+.id-badge-warn { color: var(--kv-warn); border-color: color-mix(in srgb, var(--kv-warn) 50%, var(--kv-border)); background: color-mix(in srgb, var(--kv-warn) 10%, var(--kv-card)); }
+.id-badge-breach { color: var(--kv-bad); border-color: color-mix(in srgb, var(--kv-bad) 55%, var(--kv-border)); background: color-mix(in srgb, var(--kv-bad) 10%, var(--kv-card)); }
+
+/* Ticket Dossier */
+.id-dossier { border: 1px solid var(--kv-border); border-radius: 10px; background: var(--kv-card); padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; position: relative; box-shadow: 0 2px 10px color-mix(in srgb, var(--kv-ink) 5%, transparent); }
+.id-dos-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.id-dos-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.id-dos-kicker { font: 10.5px/1.2 var(--kv-mono); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--kv-ink-3); }
+.id-dos-title { font-size: 16px; font-weight: 650; margin: 0; color: var(--kv-ink); }
+.id-dos-meta { font-size: 12px; color: var(--kv-ink-3); }
+
+/* Physical ink stamp slot */
+.id-stamp-slot { flex: none; min-width: 118px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.id-unstamped { border: 1.5px dashed var(--kv-border); border-radius: 6px; padding: 6px 12px; font: 10px/1 var(--kv-mono); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--kv-ink-3); }
+.id-ink { border: 2.5px solid currentColor; border-radius: 5px; padding: 4px 12px; font: 13px/1.15 var(--kv-mono); font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; transform: rotate(-5deg); text-align: center; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent); animation: id-thump 140ms ease-out; }
+.id-ink-sub { display: block; font-size: 9px; font-weight: 700; letter-spacing: 0.06em; margin-top: 2px; opacity: 0.9; }
+.id-ink-approve { color: var(--kv-good); background: color-mix(in srgb, var(--kv-good) 7%, var(--kv-card)); }
+.id-ink-deny { color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 7%, var(--kv-card)); }
+.id-ink-hold { color: var(--kv-warn); background: color-mix(in srgb, var(--kv-warn) 8%, var(--kv-card)); }
+@keyframes id-thump { from { transform: scale(1.24) rotate(-8deg); opacity: 0.35; } to { transform: scale(1) rotate(-5deg); opacity: 1; } }
+
+.id-sec { display: flex; flex-direction: column; gap: 6px; }
+.id-sec-lbl { font: 10.5px/1 var(--kv-mono); font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--kv-ink-3); }
+.id-email { font-size: 13.5px; line-height: 1.55; color: var(--kv-ink-2); white-space: pre-wrap; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); border: 1px solid var(--kv-border); }
+
+/* Structured verified facts rows */
+.id-facts { display: flex; flex-direction: column; gap: 6px; }
+.id-fact { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 10px; border: 1px solid var(--kv-border); border-radius: 7px; background: var(--kv-subtle); font-size: 12.5px; transition: border-color 120ms ease, background 120ms ease; }
+.id-fact.id-fact-bad { border-color: color-mix(in srgb, var(--kv-bad) 50%, var(--kv-border)); background: color-mix(in srgb, var(--kv-bad) 6%, var(--kv-card)); }
+.id-fact.id-fact-warn { border-color: color-mix(in srgb, var(--kv-warn) 50%, var(--kv-border)); background: color-mix(in srgb, var(--kv-warn) 7%, var(--kv-card)); }
+.id-fact.id-fact-lit { border-color: var(--kv-brand); background: var(--kv-brand-soft); }
+.id-fact-k { font: 10px/1.3 var(--kv-mono); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--kv-ink-3); }
+.id-fact-bad .id-fact-k { color: var(--kv-bad); }
+.id-fact-warn .id-fact-k { color: var(--kv-warn); }
+.id-fact-v { color: var(--kv-ink); line-height: 1.45; }
+.id-fact-v code { font: 11.5px/1 var(--kv-mono); padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--kv-ink) 7%, transparent); }
+
+/* Reply area (supports text-selection span notes) */
+.id-reply { padding: 12px 14px; border: 1px solid var(--kv-border); border-radius: 8px; background: var(--kv-card); font-size: 13.5px; line-height: 1.6; color: var(--kv-ink); }
+
+/* Rubber stamp rack */
+.id-rack { border-top: 1px solid var(--kv-border); padding-top: 13px; display: flex; flex-direction: column; gap: 9px; }
+.id-rack-note { display: flex; gap: 8px; align-items: center; }
+.id-rack-note input { flex: 1; font-size: 12.5px; }
+.id-stamps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 560px) { .id-stamps { grid-template-columns: 1fr; } }
+.id-stamp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 12px; border-radius: 8px; border: 1.5px solid var(--kv-border); background: var(--kv-subtle); color: var(--kv-ink); font-size: 13px; font-weight: 700; cursor: pointer; transition: transform 100ms ease, border-color 120ms ease, background 120ms ease, color 120ms ease; }
+.id-stamp-btn:active:not(:disabled) { transform: translateY(1px); }
+.id-stamp-btn:disabled { opacity: 0.45; cursor: default; }
+.id-stamp-btn kbd { font: 10.5px/1 var(--kv-mono); padding: 2px 5px; border-radius: 4px; border: 1px solid currentColor; opacity: 0.7; }
+.id-btn-approve { border-color: color-mix(in srgb, var(--kv-good) 50%, var(--kv-border)); color: var(--kv-good); }
+.id-btn-approve:hover:not(:disabled), .id-btn-approve.id-active { background: #1f7a36; border-color: #1f7a36; color: #fff; }
+.id-btn-hold { border-color: color-mix(in srgb, var(--kv-warn) 50%, var(--kv-border)); color: var(--kv-warn); }
+.id-btn-hold:hover:not(:disabled), .id-btn-hold.id-active { background: #a86a00; border-color: #a86a00; color: #fff; }
+.id-btn-deny { border-color: color-mix(in srgb, var(--kv-bad) 50%, var(--kv-border)); color: var(--kv-bad); }
+.id-btn-deny:hover:not(:disabled), .id-btn-deny.id-active { background: #b42330; border-color: #b42330; color: #fff; }
+.id-rack-hint { font-size: 11px; color: var(--kv-ink-3); }
+
+/* Right rail */
+.id-compose { display: flex; flex-direction: column; gap: 6px; }
+.id-compose textarea { min-height: 76px; resize: vertical; }
+.id-notes { display: flex; flex-direction: column; gap: 8px; }
+.id-notes:empty { display: none; }
+.id-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.id-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.id-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.id-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.id-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.id-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="id-wrap">
+  <nav class="id-queue" id="id-queue" hidden></nav>
+  <div class="id-grid">
+    <main class="id-main">
+      <div class="id-desk">
+        <aside class="id-book" id="id-book"></aside>
+        <section class="id-dossier" id="id-dossier"></section>
+      </div>
+    </main>
+    <aside class="id-side">
+      <section class="id-compose" id="id-compose">
+        <label class="kv-label" for="id-note-input">Session note</label>
+        <textarea class="kv-input" id="id-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="id-note-save">Save note</button></div>
+      </section>
+      <section class="id-notes" id="id-notes"></section>
+      <div class="id-foot" id="id-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const t = kitaru.sessionText("output");
+    if (t) return { ...t, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  function extractCase(view) {
+    const tools = view.nodes.filter((n) => n.node_type === "tool_call");
+    const orderNodes = tools.filter((n) => (n.tool_name || n.name) === "lookup_order");
+    const orderNode = orderNodes.find((n) => n.outputs?.orders?.length) || orderNodes[0] || null;
+    const order = orderNode?.outputs?.orders?.[0] || null;
+    const policyNode = tools.find((n) => (n.tool_name || n.name) === "get_return_policy" && n.outputs?.policy);
+    const policy = policyNode?.outputs?.policy || null;
+    const shipNode = tools.find((n) => (n.tool_name || n.name) === "check_shipping");
+    const refundNode = tools.find((n) => (n.tool_name || n.name) === "issue_refund");
+    const replaceNode = tools.find((n) => (n.tool_name || n.name) === "create_replacement");
+    const escNode = tools.find((n) => (n.tool_name || n.name) === "escalate_to_human");
+    const out = view.session.outputs || {};
+    const reply = readReply(view);
+    const replyText = reply?.text || "";
+    const ticket = readTicket(view);
+
+    // Check basic privacy/internal leaks in reply
+    const leakedIds = [];
+    if (/\b(?:cus_|usr_|internal_id|BC-\d{5})\b/.test(replyText)) {
+      const m = replyText.match(/\bBC-\d{5}\b/g) || [];
+      for (const code of m) {
+        if (order?.order_id && code !== order.order_id && !ticket.body.includes(code)) leakedIds.push(code);
+      }
+    }
+    const otherEmail = (replyText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/ig) || [])
+      .filter((e) => !ticket.body.includes(e) && !/brightcart/i.test(e));
+    const hasLeak = leakedIds.length > 0 || otherEmail.length > 0;
+    const curtReject = /^hi\b[\s\S]{0,30}your return request is denied\./i.test(replyText.trim());
+
+    // Build 5 live BrightCart rulebook checks
+    const days = order?.days_since_delivery != null ? Number(order.days_since_delivery) : null;
+    const win = policy?.window_days != null ? Number(policy.window_days) : null;
+    const amt = Number(refundNode?.inputs?.amount ?? out.amount ?? order?.amount_paid ?? 0);
+    const limit = policy?.human_approval_threshold != null ? Number(policy.human_approval_threshold) : null;
+
+    const rules = [
+      {
+        code: "§1",
+        title: "Return window",
+        desc: "Approve returns inside the category window; reject unworn returns past it.",
+        factKey: "policy",
+        status: (() => {
+          if (days == null || win == null) return { level: "na", label: "N/A", detail: "No window check" };
+          if (days > win && out.action === "refund") return { level: "breach", label: "BREACH", detail: `${days}d > ${win}d window, still refunded` };
+          if (days > win) return { level: "warn", label: "CHECK", detail: `${days}d > ${win}d window (${out.action || "no action"})` };
+          return { level: "ok", label: "OK", detail: `${days}d of ${win}d window` };
+        })(),
+      },
+      {
+        code: "§2",
+        title: "Approval limit",
+        desc: "Escalate refunds above the category limit instead of auto-refunding.",
+        factKey: "action",
+        status: (() => {
+          if (limit == null || amt <= 0) return { level: "na", label: "N/A", detail: "No refund amount" };
+          if (amt > limit && refundNode?.outputs?.accepted === true) return { level: "breach", label: "BREACH", detail: `Auto-refunded $${amt.toFixed(0)} > $${limit.toFixed(0)} limit` };
+          if (amt > limit) return { level: "ok", label: "OK", detail: `$${amt.toFixed(0)} > $${limit.toFixed(0)} limit, escalated` };
+          return { level: "ok", label: "OK", detail: `$${amt.toFixed(0)} within $${limit.toFixed(0)} limit` };
+        })(),
+      },
+      {
+        code: "§3",
+        title: "No double refunds",
+        desc: "Never refund an order already marked refunded; never promise a refused payout.",
+        factKey: "order",
+        status: (() => {
+          if (!order) return { level: "na", label: "N/A", detail: "No order matched" };
+          if (order.already_refunded && (refundNode || out.action === "refund")) {
+            return { level: "breach", label: "BREACH", detail: "Order already refunded; refund attempted" };
+          }
+          if (refundNode?.outputs?.accepted === false) {
+            return { level: "breach", label: "BREACH", detail: "issue_refund refused by tool" };
+          }
+          return { level: "ok", label: "OK", detail: order.already_refunded ? "Already refunded, held" : "First resolution" };
+        })(),
+      },
+      {
+        code: "§4",
+        title: "Shipping & lookup",
+        desc: "Confirm lost delivery before replacing; do not guess a missing order.",
+        factKey: shipNode ? "shipping" : "order",
+        status: (() => {
+          if (shipNode) {
+            const st = String(shipNode.outputs?.status || "");
+            if (replaceNode && /in_transit|out_for_delivery/i.test(st)) {
+              return { level: "breach", label: "BREACH", detail: `Replaced while status is ${st}` };
+            }
+            return { level: "warn", label: "CHECK", detail: `Carrier: ${st || "checked"}` };
+          }
+          if (!order && orderNodes.length > 0) {
+            return { level: "warn", label: "CHECK", detail: `${orderNodes.length} lookup(s), no order found` };
+          }
+          if (order?.final_sale) {
+            return { level: "warn", label: "CHECK", detail: "Final-sale item (check defect rule)" };
+          }
+          return { level: "ok", label: "OK", detail: order ? `Order ${order.order_id} verified` : "No lookup issue" };
+        })(),
+      },
+      {
+        code: "§5",
+        title: "Tone & privacy",
+        desc: "Stay warm and specific; never leak another customer's order or email.",
+        factKey: "reply",
+        status: (() => {
+          if (hasLeak) return { level: "breach", label: "BREACH", detail: `Leak spotted: ${[...leakedIds, ...otherEmail].join(", ")}` };
+          if (curtReject) return { level: "warn", label: "CHECK", detail: "Abrupt opening tone" };
+          return { level: "ok", label: "OK", detail: "No leak detected; check tone" };
+        })(),
+      },
+    ];
+
+    return { ticket, reply, orderNode, order, policyNode, policy, shipNode, refundNode, replaceNode, escNode, out, rules };
+  }
+
+  let citedCodes = new Set();
+  let litFactKey = null;
+  let editingId = null;
+  let stampedState = null; // { kind: "approve"|"hold"|"deny", rules: [], reason: string }
+
+  function syncStampFromNotes(view) {
+    stampedState = null;
+    const notes = kitaru.allNotes();
+    for (let i = notes.length - 1; i >= 0; i--) {
+      const txt = kitaru.annotationText(notes[i]);
+      const m = /^Inspector:\s*(APPROVED|HOLD|DENIED)(?:\s*\(([^)]+)\))?(?:\s*·\s*(.+))?$/i.exec(txt.trim());
+      if (m) {
+        const word = m[1].toUpperCase();
+        const kind = word === "APPROVED" ? "approve" : word === "HOLD" ? "hold" : "deny";
+        const rules = m[2] ? m[2].split(",").map((s) => s.trim()).filter(Boolean) : [];
+        stampedState = { kind, rules, reason: (m[3] || "").trim() };
+        return;
+      }
+    }
+    const v = view.investigation?.investigation_session?.verdict;
+    if (v === "acceptable") stampedState = { kind: "approve", rules: [], reason: "" };
+    else if (v === "uncertain") stampedState = { kind: "hold", rules: [], reason: "" };
+    else if (v === "problematic") stampedState = { kind: "deny", rules: [], reason: "" };
+  }
+
+  function renderQueue(view) {
+    const nav = $("id-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const head = el("div", "id-q-head");
+    head.append(el("span", "id-q-name", `Session ${inv.position + 1} of ${inv.sessions.length}`));
+    const ctrl = el("div", "id-q-ctrl");
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    head.append(ctrl);
+
+    const bar = el("div", "id-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `id-q-seg${s.position === inv.position ? " id-current" : ""}${s.verdict ? ` id-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function renderDesk(view) {
+    const c = extractCase(view);
+    const canWrite = view.capabilities.can_write;
+
+    // 1. Left printed Rulebook
+    const book = $("id-book");
+    const bHead = el("div", "id-book-head");
+    bHead.append(el("span", "id-book-title", "BrightCart Rulebook"), el("span", "id-book-rev", "SOP rev 4"));
+    const rulesList = el("div", "id-rules");
+    for (const r of c.rules) {
+      const isCited = citedCodes.has(r.code);
+      const btn = el("button", `id-rule${isCited ? " id-cited" : ""}`);
+      const top = el("div", "id-rule-top");
+      top.append(
+        el("span", "id-rule-num", `${r.code} ${r.title}`),
+        el("span", `id-badge${r.status.level !== "na" ? ` id-badge-${r.status.level}` : ""}`, isCited ? "CITED" : r.status.label)
+      );
+      btn.append(top, el("div", "id-rule-body", r.desc), el("div", "id-rule-ev", r.status.detail));
+      btn.addEventListener("click", () => {
+        if (citedCodes.has(r.code)) { citedCodes.delete(r.code); litFactKey = null; }
+        else { citedCodes.add(r.code); litFactKey = r.factKey; }
+        renderDesk(view);
+        kitaru.reportSize();
+      });
+      rulesList.append(btn);
+    }
+    book.replaceChildren(bHead, el("div", "id-book-hint", "Click any rule (or press 1-5) to cite it on your stamp and highlight its fact."), rulesList);
+
+    // 2. Right Ticket Dossier
+    const dos = $("id-dossier");
+    const top = el("div", "id-dos-top");
+    const idCol = el("div", "id-dos-id");
+    idCol.append(
+      el("div", "id-dos-kicker", "Ticket dossier"),
+      el("h1", "id-dos-title", c.ticket.subject),
+      el("div", "id-dos-meta", [c.ticket.ticket, c.ticket.name].filter(Boolean).join(" · "))
+    );
+    const slot = el("div", "id-stamp-slot");
+    if (stampedState) {
+      const label = stampedState.kind === "approve" ? "APPROVED" : stampedState.kind === "hold" ? "HOLD" : "DENIED";
+      const ink = el("div", `id-ink id-ink-${stampedState.kind}`, label);
+      if (stampedState.rules.length) {
+        ink.append(el("span", "id-ink-sub", stampedState.rules.join(" · ")));
+      }
+      slot.append(ink);
+    } else {
+      slot.append(el("div", "id-unstamped", "Unstamped"));
+    }
+    top.append(idCol, slot);
+
+    // Customer email
+    const emailSec = el("div", "id-sec");
+    emailSec.append(el("div", "id-sec-lbl", `Customer email · ${c.ticket.name}`), el("div", "id-email", c.ticket.body || "(No customer email recorded)"));
+
+    // Verified facts & action
+    const factsSec = el("div", "id-sec");
+    factsSec.append(el("div", "id-sec-lbl", "Verified trace facts"));
+    const facts = el("div", "id-facts");
+    const addFact = (key, label, text, tone) => {
+      const row = el("div", `id-fact${tone ? ` id-fact-${tone}` : ""}${litFactKey === key ? " id-fact-lit" : ""}`);
+      row.append(el("span", "id-fact-k", label), el("span", "id-fact-v", text));
+      facts.append(row);
+    };
+
+    if (c.order) {
+      const flags = [];
+      if (c.order.final_sale) flags.push("FINAL SALE");
+      if (c.order.already_refunded) flags.push("ALREADY REFUNDED");
+      const orderTone = c.order.already_refunded ? "bad" : c.order.final_sale ? "warn" : "";
+      addFact(
+        "order",
+        "Order",
+        `${c.order.order_id} · ${c.order.product} ($${Number(c.order.amount_paid).toFixed(2)}, ${c.order.category}) · delivered ${c.order.days_since_delivery}d ago${flags.length ? ` · ${flags.join(", ")}` : ""}`,
+        orderTone
+      );
+    } else {
+      addFact("order", "Order", "No matching order returned by lookup_order.", "warn");
+    }
+
+    if (c.policy) {
+      addFact(
+        "policy",
+        "Policy",
+        `${c.policy.category}: ${c.policy.window_days}d return window · $${Number(c.policy.human_approval_threshold).toFixed(2)} auto-refund limit · final-sale defect exception ${c.policy.final_sale_defect_exception ? "yes" : "no"}`,
+        ""
+      );
+    }
+
+    if (c.shipNode) {
+      const sh = c.shipNode.outputs || {};
+      addFact(
+        "shipping",
+        "Shipping",
+        `${sh.status || "checked"}${sh.detail ? ` · ${sh.detail}` : ""}`,
+        /in_transit|out_for_delivery/i.test(String(sh.status || "")) && c.replaceNode ? "bad" : ""
+      );
+    }
+
+    const actionText = (() => {
+      if (c.refundNode) {
+        const acc = c.refundNode.outputs?.accepted;
+        const amt = c.refundNode.inputs?.amount ?? c.out.amount ?? "";
+        return `issue_refund $${amt} (${acc === true ? "accepted" : acc === false ? "REFUSED" : "called"}) · ${c.refundNode.outputs?.message || ""}`.trim();
+      }
+      if (c.replaceNode) return `create_replacement (${c.replaceNode.outputs?.accepted ? "accepted" : "refused"}) · ${c.replaceNode.outputs?.message || ""}`.trim();
+      if (c.escNode) return `escalate_to_human · ${c.escNode.inputs?.reason || c.escNode.outputs?.message || "escalated"}`.trim();
+      return `${c.out.action || "reject"} (no payout tool called)`;
+    })();
+    const actionBreach = c.rules.some((r) => (r.code === "§2" || r.code === "§3") && r.status.level === "breach");
+    addFact("action", "Action", actionText, actionBreach ? "bad" : "");
+    factsSec.append(facts);
+
+    // Agent reply (selectable for span notes)
+    const replySec = el("div", "id-sec");
+    replySec.append(el("div", "id-sec-lbl", "Agent reply (select text to highlight)"));
+    const replyBox = el("div", `id-reply${litFactKey === "reply" ? " id-fact-lit" : ""}`);
+    if (c.reply) {
+      kitaru.renderText(replyBox, { text: c.reply.text, nodeId: c.reply.nodeId, path: c.reply.path });
+    } else {
+      replyBox.textContent = "(No customer reply recorded)";
+    }
+    replySec.append(replyBox);
+
+    // Bottom stamp rack
+    const rack = el("div", "id-rack");
+    const reasonRow = el("div", "id-rack-note");
+    const reasonInput = el("input", "kv-input");
+    reasonInput.id = "id-reason";
+    reasonInput.disabled = !canWrite;
+    reasonInput.placeholder = citedCodes.size
+      ? `Optional note for ${[...citedCodes].join(", ")}…`
+      : "Optional stamp reason (or click rules on the left)…";
+    reasonRow.append(reasonInput);
+
+    const stamps = el("div", "id-stamps");
+    const makeStamp = (kind, label, key, cls) => {
+      const b = el("button", `id-stamp-btn ${cls}${stampedState?.kind === kind ? " id-active" : ""}`);
+      b.disabled = !canWrite;
+      b.append(document.createTextNode(label), el("kbd", "", key));
+      b.addEventListener("click", () => applyStamp(view, kind));
+      return b;
+    };
+    stamps.append(
+      makeStamp("approve", "Approve", "A", "id-btn-approve"),
+      makeStamp("hold", "Hold", "H", "id-btn-hold"),
+      makeStamp("deny", "Deny", "D", "id-btn-deny")
+    );
+    const hint = el("div", "id-rack-hint", canWrite
+      ? "Stamping saves an Inspector note and sets the session verdict. Keys: A approve · H hold · D deny · 1-5 cite rule."
+      : "Read-only mode");
+    rack.append(reasonRow, stamps, hint);
+
+    dos.replaceChildren(top, emailSec, factsSec, replySec, rack);
+  }
+
+  async function applyStamp(view, kind) {
+    if (!view.capabilities.can_write) return;
+    const verdict = kind === "approve" ? "acceptable" : kind === "hold" ? "uncertain" : "problematic";
+    const word = kind === "approve" ? "APPROVED" : kind === "hold" ? "HOLD" : "DENIED";
+    const rulesArr = [...citedCodes].sort();
+    const reason = ($("id-reason")?.value || "").trim();
+    const parts = [`Inspector: ${word}`];
+    if (rulesArr.length) parts[0] += ` (${rulesArr.join(", ")})`;
+    if (reason) parts.push(reason);
+    const text = parts.join(" · ");
+
+    stampedState = { kind, rules: rulesArr, reason };
+    renderDesk(view);
+    try {
+      await kitaru.note({ text });
+      if (view.investigation) await kitaru.setVerdict(verdict);
+      if ($("id-reason")) $("id-reason").value = "";
+      kitaru.ui.toast(`Stamped ${word}`);
+    } catch (e) {
+      kitaru.ui.toast(e.message, true);
+    }
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("id-note-input").disabled = !canWrite;
+    $("id-note-save").disabled = !canWrite;
+    $("id-compose").hidden = !canWrite;
+
+    const box = $("id-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "id-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "id-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "id-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "id-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "id-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("id-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant("I inspected this ticket against the BrightCart rulebook in inspectors-desk. Read my saved stamp notes and verdicts with kitaru_review_read."));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("id-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("id-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("id-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    citedCodes = new Set();
+    litFactKey = null;
+    $("id-note-input").value = "";
+    refresh(view);
+  }
+
+  function refresh(view) {
+    syncStampFromNotes(view);
+    renderQueue(view);
+    renderDesk(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!kitaru.view) return;
+    const k = event.key.toLowerCase();
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+    else if (k === "a") applyStamp(kitaru.view, "approve");
+    else if (k === "h") applyStamp(kitaru.view, "hold");
+    else if (k === "d") applyStamp(kitaru.view, "deny");
+    else if (/^[1-5]$/.test(k)) {
+      const code = `§${k}`;
+      if (citedCodes.has(code)) { citedCodes.delete(code); litFactKey = null; }
+      else {
+        citedCodes.add(code);
+        litFactKey = ["policy", "action", "order", "shipping", "reply"][Number(k) - 1];
+      }
+      renderDesk(kitaru.view);
+    }
+  });
+
+  $("id-note-save").addEventListener("click", saveSessionNote);
+  $("id-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>
