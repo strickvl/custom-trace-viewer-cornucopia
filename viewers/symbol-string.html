@@ -6,33 +6,30 @@
 <!--
   Symbol string: compress a run into one line of glyphs.
 
-  Every tool call becomes one unmistakable icon with a short tag; refused calls
-  are struck through in red, and the final glyph shows what the agent claimed
-  to do. Clicking any glyph opens the raw inputs, outputs, and preceding model
-  reasoning below so the reviewer can leave a note on that exact step.
+  Every tool call becomes one icon with a short tag; refused calls are struck
+  through in red, and the final glyph shows what the agent claimed to do.
+  Clicking any glyph opens its reasoning, inputs, outputs, and saved notes
+  below. Every string inside Arguments/Result is a real Kitaru text anchor
+  (select to annotate), and clicking any field key notes that field.
 -->
 <style>
-.ss-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
-.ss-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
-.ss-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.ss-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
-.ss-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-.ss-q-bar { display: grid; gap: 4px; }
-.ss-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
-.ss-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
-.ss-q-seg:hover i { transform: scaleY(1.4); }
-.ss-q-seg.ss-v-acceptable i { background: var(--kv-good); }
-.ss-q-seg.ss-v-uncertain i { background: var(--kv-warn); }
-.ss-q-seg.ss-v-problematic i { background: var(--kv-bad); }
-.ss-q-seg.ss-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+.ss-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.ss-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.ss-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ss-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.ss-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+.ss-nav { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ss-chip { border: 1px solid var(--kv-border); border-radius: 6px; padding: 2px 6px; font: 11px/1.3 var(--kv-mono); background: transparent; color: var(--kv-ink-3); cursor: pointer; }
+.ss-chip:hover { border-color: var(--kv-ink-3); color: var(--kv-ink); }
+.ss-chip.ss-v-acceptable { border-color: color-mix(in srgb, var(--kv-good) 55%, var(--kv-border)); color: var(--kv-good); background: color-mix(in srgb, var(--kv-good) 8%, transparent); }
+.ss-chip.ss-v-uncertain { border-color: color-mix(in srgb, var(--kv-warn) 55%, var(--kv-border)); color: var(--kv-warn); background: color-mix(in srgb, var(--kv-warn) 10%, transparent); }
+.ss-chip.ss-v-problematic { border-color: color-mix(in srgb, var(--kv-bad) 55%, var(--kv-border)); color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 8%, transparent); }
+.ss-chip.ss-current { border-color: var(--kv-ink); color: var(--kv-ink); font-weight: 700; box-shadow: 0 0 0 1px var(--kv-ink); }
 
 .ss { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
 @media (max-width: 760px) { .ss { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
-.ss-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.ss-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .ss-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.ss-head { display: flex; flex-direction: column; gap: 2px; }
-.ss-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
-.ss-meta { color: var(--kv-ink-3); font-size: 12.5px; }
 
 .ss-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 16px 14px; border: 1px solid var(--kv-border); border-radius: 12px; background: var(--kv-subtle); }
 .ss-arrow { color: var(--kv-ink-3); font-size: 14px; user-select: none; }
@@ -47,7 +44,7 @@
 .ss-gtag { font: 11px/1.2 var(--kv-mono); color: var(--kv-ink-2); text-align: center; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss-glyph.ss-refused .ss-gtag { color: var(--kv-bad); text-decoration: line-through; }
 .ss-sub { font-size: 10.5px; color: var(--kv-ink-3); font-variant-numeric: tabular-nums; }
-.ss-badge { position: absolute; top: -6px; right: -6px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--kv-brand); color: #fff; font-size: 10.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.ss-note-pill { font-size: 10px; padding: 1px 5px; border-radius: 999px; background: var(--kv-brand-soft); color: var(--kv-brand-ink, var(--kv-brand)); font-weight: 600; }
 
 .ss-formula { font: 12.5px/1.5 var(--kv-mono); color: var(--kv-ink-2); padding: 0 2px; }
 .ss-detail { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--kv-border); }
@@ -58,9 +55,18 @@
 .ss-pill.ss-good { border-color: var(--kv-good); color: var(--kv-good); }
 .ss-block { display: flex; flex-direction: column; gap: 4px; }
 .ss-prose { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); }
-.ss-json { font: 12px/1.5 var(--kv-mono); white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); margin: 0; color: var(--kv-ink-2); }
+.ss-tree { font: 12px/1.6 var(--kv-mono); padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); color: var(--kv-ink); }
+.ss-tree ul { list-style: none; margin: 0; padding-left: 14px; }
+.ss-tree > ul { padding-left: 0; }
+.ss-key { color: var(--kv-ink-3); cursor: pointer; }
+.ss-key:hover { color: var(--kv-brand-ink, var(--kv-brand)); text-decoration: underline; }
+.ss-key[data-kv-noted] { color: var(--kv-brand-ink, var(--kv-brand)); font-weight: 600; }
+.ss-key[data-kv-noted]::after { display: none; }
+.ss-scalar { color: #2a6fb0; }
 .ss-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 600px) { .ss-grid2 { grid-template-columns: minmax(0, 1fr); } }
+.ss-step-notes { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--kv-border); background: var(--kv-brand-soft); font-size: 12.5px; }
+.ss-step-note-row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 
 .ss-compose { display: flex; flex-direction: column; gap: 6px; }
 .ss-compose textarea { min-height: 76px; resize: vertical; }
@@ -76,10 +82,12 @@
 </head>
 <body>
 <div class="ss-wrap">
-  <nav class="ss-queue" id="ss-queue" hidden></nav>
+  <div class="ss-top">
+    <header class="ss-head"><h1 id="ss-title"></h1><div class="ss-meta" id="ss-meta"></div></header>
+    <nav class="ss-nav" id="ss-nav" hidden></nav>
+  </div>
   <div class="ss">
     <main class="ss-main">
-      <header class="ss-head"><h1 id="ss-title"></h1><div class="ss-meta" id="ss-meta"></div></header>
       <div class="ss-strip" id="ss-strip"></div>
       <div class="ss-formula" id="ss-formula"></div>
       <section class="ss-detail" id="ss-detail"></section>
@@ -101,7 +109,6 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const SVG = "http://www.w3.org/2000/svg";
 
-  // Shared icon paths for every BrightCart tool and terminal outcome.
   const ICONS = {
     email: ["M3 6h18v12H3z", "M3 7l9 6 9-6"],
     lookup_order: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.3-4.3"],
@@ -135,6 +142,26 @@
       svg.append(p);
     }
     return svg;
+  }
+
+  // Annotatable JSON tree: string leaves are real Kitaru text anchors, and
+  // clicking any key opens the note box anchored to that exact JSON Pointer.
+  function jsonTree(value, nodeId, path) {
+    if (value === null || typeof value !== "object") {
+      if (typeof value === "string") return kitaru.renderText(el("span"), { text: value, nodeId, path });
+      return el("span", "ss-scalar", JSON.stringify(value));
+    }
+    const list = el("ul");
+    const entries = Array.isArray(value) ? value.map((v, i) => [i, v]) : Object.entries(value);
+    if (!entries.length) list.append(el("li", "ss-scalar", Array.isArray(value) ? "[]" : "{}"));
+    for (const [key, child] of entries) {
+      const childPath = `${path}${kitaru.join(key)}`;
+      const keyEl = kitaru.mark(el("span", "ss-key", `${key}: `), { nodeId, path: childPath, kind: "field" });
+      keyEl.title = `Click to note ${childPath}`;
+      keyEl.addEventListener("click", () => kitaru.ui.compose(kitaru.target(keyEl), { title: `Note on ${childPath}` }));
+      const item = el("li"); item.append(keyEl, jsonTree(child, nodeId, childPath)); list.append(item);
+    }
+    return list;
   }
 
   function readTicket(view) {
@@ -178,14 +205,15 @@
   function buildTokens(view) {
     const ticket = readTicket(view);
     const tokens = [{ id: "input", kind: "email", label: ticket.name, sub: ticket.ticket || "in", tone: "", node: null }];
-    let lastReasoning = null;
+    let lastLlm = null;
     for (const node of view.nodes) {
       if (node.node_type === "llm_call") {
-        lastReasoning = kitaru.nodeText(node, "reasoning")?.text || node.reasoning || null;
+        lastLlm = node;
       } else if (node.node_type === "tool_call") {
         const name = node.tool_name || node.name;
         const refused = isRefused(node);
         const argVal = node.inputs ? Object.values(node.inputs)[0] : "";
+        const reasoningObj = lastLlm ? kitaru.nodeText(lastLlm, "reasoning") : null;
         tokens.push({
           id: node.id,
           kind: name,
@@ -194,7 +222,8 @@
           tone: refused ? "ss-refused" : "",
           refused,
           node,
-          reasoning: lastReasoning,
+          llmNodeId: lastLlm?.id || null,
+          reasoning: reasoningObj,
         });
       }
     }
@@ -218,8 +247,8 @@
   let editingId = null;
   let currentTokens = [];
 
-  function renderQueue(view) {
-    const nav = $("ss-queue");
+  function renderNav(view) {
+    const nav = $("ss-nav");
     const inv = view.investigation;
     if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
     nav.hidden = false;
@@ -231,27 +260,16 @@
     next.title = "Next session"; next.setAttribute("aria-label", "Next session");
     next.disabled = inv.position >= inv.sessions.length - 1;
     next.addEventListener("click", () => goBy(1));
-    const ctrl = el("div", "ss-q-ctrl");
-    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
-    const head = el("div", "ss-q-head");
-    head.append(el("span", "ss-q-name", inv.name), ctrl);
-
-    const bar = el("div", "ss-q-bar");
-    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
-    for (const s of inv.sessions) {
-      const seg = el("button", `ss-q-seg${s.position === inv.position ? " ss-current" : ""}${s.verdict ? ` ss-v-${s.verdict}` : ""}`);
-      seg.title = `${s.position + 1} / ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
-      seg.setAttribute("aria-label", `Session ${s.position + 1}`);
-      seg.append(document.createElement("i"));
-      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
-      bar.append(seg);
-    }
-    nav.replaceChildren(head, bar);
+    const chips = inv.sessions.map((s) => {
+      const btn = el("button", `ss-chip${s.position === inv.position ? " ss-current" : ""}${s.verdict ? ` ss-v-${s.verdict}` : ""}`, `#${s.position + 1}`);
+      btn.title = `${inv.name} · #${s.position + 1}${s.verdict ? ` (${s.verdict})` : ""}`;
+      btn.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      return btn;
+    });
+    nav.replaceChildren(prev, ...chips, next);
   }
 
-  function noteCountFor(nodeId) {
-    return kitaru.allNotes().filter((a) => a.selector?.node_id === nodeId).length;
-  }
+  const notesForNode = (nodeId) => kitaru.allNotes().filter((a) => a.selector?.node_id === nodeId);
 
   function renderStrip(view) {
     const strip = $("ss-strip");
@@ -263,8 +281,12 @@
       btn.append(iconSvg(tok.kind), el("span", "ss-gtag", tok.label));
       if (tok.sub) btn.append(el("span", "ss-sub", tok.sub));
       if (tok.node) {
-        const count = noteCountFor(tok.node.id);
-        if (count) btn.append(el("span", "ss-badge", String(count)));
+        const count = notesForNode(tok.node.id).length;
+        if (count) {
+          const pill = el("span", "ss-note-pill", `${count} ${count === 1 ? "note" : "notes"}`);
+          pill.title = `${count} saved note(s) on this step — click glyph to view`;
+          btn.append(pill);
+        }
       }
       btn.addEventListener("click", () => { selectedId = tok.id; renderStrip(view); renderDetail(view); kitaru.reportSize(); });
       nodes.push(btn);
@@ -309,16 +331,37 @@
         head.append(noteBtn);
       }
       parts.push(head);
+
+      const stepNotes = notesForNode(node.id);
+      if (stepNotes.length) {
+        const sn = el("div", "ss-step-notes");
+        sn.append(el("div", "kv-label", `Saved notes on ${node.tool_name || node.name}`));
+        for (const a of stepNotes) {
+          const row = el("div", "ss-step-note-row");
+          const q = kitaru.quoteOf(a);
+          row.append(el("span", "", `${q ? `“${q}” — ` : ""}${kitaru.annotationText(a)}`));
+          if (a.selector?.path) row.append(el("span", "kv-hint", a.selector.path));
+          sn.append(row);
+        }
+        parts.push(sn);
+      }
+
       if (tok.reasoning) {
         const rBlock = el("div", "ss-block");
-        rBlock.append(el("div", "kv-label", "Why the agent called it"), el("div", "ss-prose", tok.reasoning));
+        const rBox = el("div", "ss-prose");
+        kitaru.renderText(rBox, { text: tok.reasoning.text, nodeId: tok.llmNodeId, path: tok.reasoning.path });
+        rBlock.append(el("div", "kv-label", "Why the agent called it"), rBox);
         parts.push(rBlock);
       }
       const grid = el("div", "ss-grid2");
       const inBlock = el("div", "ss-block");
-      inBlock.append(el("div", "kv-label", "Arguments"), el("pre", "ss-json", JSON.stringify(node.inputs, null, 2)));
+      const inTree = el("div", "ss-tree");
+      inTree.append(jsonTree(node.inputs, node.id, "/inputs"));
+      inBlock.append(el("div", "kv-label", "Arguments (click key or select text to note)"), inTree);
       const outBlock = el("div", "ss-block");
-      outBlock.append(el("div", "kv-label", "Result"), el("pre", "ss-json", JSON.stringify(node.outputs, null, 2)));
+      const outTree = el("div", "ss-tree");
+      outTree.append(jsonTree(node.outputs, node.id, "/outputs"));
+      outBlock.append(el("div", "kv-label", "Result (click key or select text to note)"), outTree);
       grid.append(inBlock, outBlock);
       parts.push(grid);
     }
@@ -415,7 +458,7 @@
     refresh(view);
   }
   function refresh(view) {
-    renderQueue(view);
+    renderNav(view);
     renderStrip(view);
     renderDetail(view);
     renderNotes(view);

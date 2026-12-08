@@ -7,33 +7,23 @@
   Comic strip: draw the run as a newspaper strip with a stick-figure agent.
 
   Panel 1 shows the customer writing in. Each tool call gets its own panel:
-  the agent picks up a magnifying glass, reads the rulebook, checks a truck,
-  hands over cash, or calls a human. Refused tools catch fire; refunds above
-  the policy threshold set off an alarm bell. Click any panel to inspect the
-  raw step underneath and save a note on it.
+  refused tools catch fire; refunds above the policy threshold raise an alarm.
+  Click any panel to inspect its annotatable arguments, results, and saved
+  notes underneath.
 -->
 <style>
-.cs-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
-.cs-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
-.cs-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.cs-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
-.cs-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-.cs-q-bar { display: grid; gap: 4px; }
-.cs-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
-.cs-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
-.cs-q-seg:hover i { transform: scaleY(1.4); }
-.cs-q-seg.cs-v-acceptable i { background: var(--kv-good); }
-.cs-q-seg.cs-v-uncertain i { background: var(--kv-warn); }
-.cs-q-seg.cs-v-problematic i { background: var(--kv-bad); }
-.cs-q-seg.cs-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+.cs-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.cs-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 2px solid var(--kv-ink); }
+.cs-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cs-head h1 { font-size: 16px; font-weight: 700; margin: 0; }
+.cs-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+.cs-issue { display: inline-flex; align-items: center; gap: 8px; }
+.cs-issue-label { font: 11px/1.2 var(--kv-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--kv-ink-2); }
 
 .cs { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
 @media (max-width: 760px) { .cs { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
 .cs-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .cs-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.cs-head { display: flex; flex-direction: column; gap: 2px; }
-.cs-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
-.cs-meta { color: var(--kv-ink-3); font-size: 12.5px; }
 
 .cs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; }
 .cs-panel { position: relative; display: flex; flex-direction: column; text-align: left; padding: 0; border: 2px solid var(--kv-ink); border-radius: 6px; background: var(--kv-card); color: var(--kv-ink); cursor: pointer; overflow: hidden; transition: transform 120ms ease, box-shadow 120ms ease; }
@@ -41,18 +31,28 @@
 .cs-panel.cs-selected { border-color: var(--kv-brand); box-shadow: 0 0 0 2px var(--kv-brand-soft); }
 .cs-panel.cs-bad { border-color: var(--kv-bad); }
 .cs-panel.cs-warn { border-color: var(--kv-warn); }
-.cs-cap { padding: 5px 8px; font-size: 11px; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; border-bottom: 1.5px solid var(--kv-border); background: var(--kv-subtle); display: flex; justify-content: space-between; gap: 6px; }
+.cs-cap { padding: 5px 8px; font-size: 11px; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; border-bottom: 1.5px solid var(--kv-border); background: var(--kv-subtle); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .cs-panel.cs-bad .cs-cap { background: color-mix(in srgb, var(--kv-bad) 14%, var(--kv-card)); color: var(--kv-bad); }
 .cs-panel.cs-warn .cs-cap { background: color-mix(in srgb, var(--kv-warn) 14%, var(--kv-card)); color: var(--kv-warn); }
 .cs-art { width: 100%; height: 118px; display: block; }
 .cs-speech { padding: 6px 8px 8px; font-size: 12px; line-height: 1.35; color: var(--kv-ink-2); border-top: 1px dashed var(--kv-border); flex: 1; }
-.cs-note-dot { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--kv-brand); color: #fff; font-size: 10px; }
+.cs-note-pill { font-size: 10px; padding: 1px 5px; border-radius: 999px; background: var(--kv-brand-soft); color: var(--kv-brand-ink, var(--kv-brand)); font-weight: 600; text-transform: none; letter-spacing: 0; }
 
 .cs-inspect { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--kv-border); }
 .cs-inspect-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .cs-inspect-title { font-size: 14px; font-weight: 600; }
 .cs-prose { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); }
-.cs-json { font: 12px/1.5 var(--kv-mono); white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); margin: 0; color: var(--kv-ink-2); }
+.cs-tree { font: 12px/1.6 var(--kv-mono); padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); color: var(--kv-ink); }
+.cs-tree ul { list-style: none; margin: 0; padding-left: 14px; }
+.cs-tree > ul { padding-left: 0; }
+.cs-key { color: var(--kv-ink-3); cursor: pointer; }
+.cs-key:hover { color: var(--kv-brand-ink, var(--kv-brand)); text-decoration: underline; }
+.cs-key[data-kv-noted] { color: var(--kv-brand-ink, var(--kv-brand)); font-weight: 600; }
+.cs-key[data-kv-noted]::after { display: none; }
+.cs-scalar { color: #2a6fb0; }
+.cs-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 600px) { .cs-grid2 { grid-template-columns: minmax(0, 1fr); } }
+.cs-step-notes { display: flex; flex-direction: column; gap: 5px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--kv-border); background: var(--kv-brand-soft); font-size: 12.5px; }
 
 .cs-compose { display: flex; flex-direction: column; gap: 6px; }
 .cs-compose textarea { min-height: 76px; resize: vertical; }
@@ -68,10 +68,12 @@
 </head>
 <body>
 <div class="cs-wrap">
-  <nav class="cs-queue" id="cs-queue" hidden></nav>
+  <div class="cs-top">
+    <header class="cs-head"><h1 id="cs-title"></h1><div class="cs-meta" id="cs-meta"></div></header>
+    <nav class="cs-issue" id="cs-issue" hidden></nav>
+  </div>
   <div class="cs">
     <main class="cs-main">
-      <header class="cs-head"><h1 id="cs-title"></h1><div class="cs-meta" id="cs-meta"></div></header>
       <div class="cs-grid" id="cs-grid"></div>
       <section class="cs-inspect" id="cs-inspect"></section>
     </main>
@@ -91,6 +93,24 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const SVG = "http://www.w3.org/2000/svg";
+
+  function jsonTree(value, nodeId, path) {
+    if (value === null || typeof value !== "object") {
+      if (typeof value === "string") return kitaru.renderText(el("span"), { text: value, nodeId, path });
+      return el("span", "cs-scalar", JSON.stringify(value));
+    }
+    const list = el("ul");
+    const entries = Array.isArray(value) ? value.map((v, i) => [i, v]) : Object.entries(value);
+    if (!entries.length) list.append(el("li", "cs-scalar", Array.isArray(value) ? "[]" : "{}"));
+    for (const [key, child] of entries) {
+      const childPath = `${path}${kitaru.join(key)}`;
+      const keyEl = kitaru.mark(el("span", "cs-key", `${key}: `), { nodeId, path: childPath, kind: "field" });
+      keyEl.title = `Click to note ${childPath}`;
+      keyEl.addEventListener("click", () => kitaru.ui.compose(kitaru.target(keyEl), { title: `Note on ${childPath}` }));
+      const item = el("li"); item.append(keyEl, jsonTree(child, nodeId, childPath)); list.append(item);
+    }
+    return list;
+  }
 
   function readTicket(view) {
     const inp = view.session.inputs;
@@ -129,6 +149,7 @@
 
   const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
   const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1).trim()}…` : s || "");
+  const notesForNode = (nodeId) => kitaru.allNotes().filter((a) => a.selector?.node_id === nodeId);
 
   function drawScene(kind, mood) {
     const svg = document.createElementNS(SVG, "svg");
@@ -140,10 +161,8 @@
       if (text != null) node.textContent = text;
       svg.append(node);
     };
-    // Ground line
     add("line", { x1: 12, y1: 98, x2: 168, y2: 98, stroke: "var(--kv-border)", "stroke-width": 1.5 });
 
-    // Stick figure helper
     const figure = (x, armY, puzzled) => {
       const stroke = "var(--kv-ink)";
       add("circle", { cx: x, cy: 36, r: 10, fill: "var(--kv-card)", stroke, "stroke-width": 2 });
@@ -155,9 +174,7 @@
       add("line", { x1: x, y1: 55, x2: x + 22, y2: armY, stroke, "stroke-width": 2, "stroke-linecap": "round" });
       add("line", { x1: x, y1: 75, x2: x - 11, y2: 97, stroke, "stroke-width": 2, "stroke-linecap": "round" });
       add("line", { x1: x, y1: 75, x2: x + 11, y2: 97, stroke, "stroke-width": 2, "stroke-linecap": "round" });
-      if (puzzled) {
-        add("text", { x: x - 20, y: 26, fill: "var(--kv-bad)", "font-size": 16, "font-weight": 700 }, "?");
-      }
+      if (puzzled) add("text", { x: x - 20, y: 26, fill: "var(--kv-bad)", "font-size": 16, "font-weight": 700 }, "?");
     };
 
     const fire = (cx, cy) => {
@@ -266,35 +283,18 @@
   let selectedId = null;
   let editingId = null;
 
-  function renderQueue(view) {
-    const nav = $("cs-queue");
+  function renderIssueNav(view) {
+    const nav = $("cs-issue");
     const inv = view.investigation;
     if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
     nav.hidden = false;
-    const prev = el("button", "kv-icon", "‹");
-    prev.title = "Previous session"; prev.setAttribute("aria-label", "Previous session");
+    const prev = el("button", "kv-btn", "‹ Prev");
     prev.disabled = inv.position === 0;
     prev.addEventListener("click", () => goBy(-1));
-    const next = el("button", "kv-icon", "›");
-    next.title = "Next session"; next.setAttribute("aria-label", "Next session");
+    const next = el("button", "kv-btn", "Next ›");
     next.disabled = inv.position >= inv.sessions.length - 1;
     next.addEventListener("click", () => goBy(1));
-    const ctrl = el("div", "cs-q-ctrl");
-    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
-    const head = el("div", "cs-q-head");
-    head.append(el("span", "cs-q-name", inv.name), ctrl);
-
-    const bar = el("div", "cs-q-bar");
-    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
-    for (const s of inv.sessions) {
-      const seg = el("button", `cs-q-seg${s.position === inv.position ? " cs-current" : ""}${s.verdict ? ` cs-v-${s.verdict}` : ""}`);
-      seg.title = `${s.position + 1} / ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
-      seg.setAttribute("aria-label", `Session ${s.position + 1}`);
-      seg.append(document.createElement("i"));
-      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
-      bar.append(seg);
-    }
-    nav.replaceChildren(head, bar);
+    nav.replaceChildren(prev, el("span", "cs-issue-label", `Strip ${inv.position + 1} of ${inv.sessions.length}`), next);
   }
 
   function renderStrip(view) {
@@ -305,8 +305,12 @@
       const cap = el("div", "cs-cap");
       cap.append(el("span", "", `${p.num}. ${p.title}`));
       if (p.node) {
-        const count = kitaru.allNotes().filter((a) => a.selector?.node_id === p.node.id).length;
-        if (count) cap.append(el("span", "cs-note-dot", String(count)));
+        const count = notesForNode(p.node.id).length;
+        if (count) {
+          const pill = el("span", "cs-note-pill", `${count} ${count === 1 ? "note" : "notes"}`);
+          pill.title = `${count} saved note(s) on this panel`;
+          cap.append(pill);
+        }
       }
       card.append(cap, drawScene(p.kind, p.mood), el("div", "cs-speech", p.speech));
       card.addEventListener("click", () => { selectedId = p.id; renderStrip(view); renderInspect(view); kitaru.reportSize(); });
@@ -328,6 +332,15 @@
       head.append(btn);
     }
     parts.push(head);
+    if (p.node) {
+      const stepNotes = notesForNode(p.node.id);
+      if (stepNotes.length) {
+        const sn = el("div", "cs-step-notes");
+        sn.append(el("div", "kv-label", `Saved notes on ${p.title}`));
+        for (const a of stepNotes) sn.append(el("div", "", kitaru.annotationText(a)));
+        parts.push(sn);
+      }
+    }
     if (p.id === "customer") {
       parts.push(el("div", "cs-prose", ticket.body));
     } else if (p.id === "reply") {
@@ -337,7 +350,15 @@
       else replyBox.textContent = "No reply recorded.";
       parts.push(replyBox);
     } else {
-      parts.push(el("pre", "cs-json", JSON.stringify({ inputs: p.node.inputs, outputs: p.node.outputs }, null, 2)));
+      const grid = el("div", "cs-grid2");
+      const inWrap = el("div");
+      const inTree = el("div", "cs-tree"); inTree.append(jsonTree(p.node.inputs, p.node.id, "/inputs"));
+      inWrap.append(el("div", "kv-label", "Inputs (click key or select text)"), inTree);
+      const outWrap = el("div");
+      const outTree = el("div", "cs-tree"); outTree.append(jsonTree(p.node.outputs, p.node.id, "/outputs"));
+      outWrap.append(el("div", "kv-label", "Outputs (click key or select text)"), outTree);
+      grid.append(inWrap, outWrap);
+      parts.push(grid);
     }
     box.replaceChildren(...parts);
   }
@@ -432,7 +453,7 @@
     refresh(view);
   }
   function refresh(view) {
-    renderQueue(view);
+    renderIssueNav(view);
     renderStrip(view);
     renderInspect(view);
     renderNotes(view);

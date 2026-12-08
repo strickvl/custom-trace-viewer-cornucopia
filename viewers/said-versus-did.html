@@ -6,34 +6,31 @@
 <!--
   Said versus did: line up what the reply promised against what the tools did.
 
-  Claims in the customer reply sit on the left; tool receipts sit on the right.
-  Curved SVG lines join each backed claim to its receipt in green; unbacked
-  promises, claims that contradict a rejected tool, and leaked internal details
-  glow red. Hints are never saved automatically: click Flag on any claim to
-  save a real span note on those exact characters in the reply.
+  Switch between "Claims vs. receipts" (SVG wires joining reply claims to tool
+  receipts, with unbacked promises and leaks glowing red) and "Full
+  conversation" (the chronological sequence from customer email through every
+  thought, tool call, and final reply). Hints are never saved automatically;
+  click Flag claim to save a real span note on those exact characters.
 -->
 <style>
-.sd-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
-.sd-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
-.sd-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.sd-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
-.sd-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-.sd-q-bar { display: grid; gap: 4px; }
-.sd-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
-.sd-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
-.sd-q-seg:hover i { transform: scaleY(1.4); }
-.sd-q-seg.sd-v-acceptable i { background: var(--kv-good); }
-.sd-q-seg.sd-v-uncertain i { background: var(--kv-warn); }
-.sd-q-seg.sd-v-problematic i { background: var(--kv-bad); }
-.sd-q-seg.sd-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+.sd-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.sd-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.sd-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sd-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.sd-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+.sd-controls { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sd-tabs { display: inline-flex; border: 1px solid var(--kv-border); border-radius: 8px; overflow: hidden; background: var(--kv-subtle); }
+.sd-tab { border: 0; padding: 4px 10px; font-size: 12px; background: transparent; color: var(--kv-ink-2); cursor: pointer; }
+.sd-tab.sd-on { background: var(--kv-card); color: var(--kv-ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--kv-border); }
+.sd-pager { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--kv-ink-3); font-variant-numeric: tabular-nums; }
 
 .sd { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 24px; align-items: start; }
 @media (max-width: 820px) { .sd { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
-.sd-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sd-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sd-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.sd-head { display: flex; flex-direction: column; gap: 2px; }
-.sd-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
-.sd-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+
+.sd-context { padding: 10px 13px; border-radius: 9px; border: 1px solid var(--kv-border); background: var(--kv-subtle); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sd-context-who { font-size: 11px; font-weight: 600; color: var(--kv-ink-3); margin-bottom: 4px; }
 
 .sd-board { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr); gap: 0; align-items: start; }
 @media (max-width: 640px) { .sd-board { grid-template-columns: minmax(0, 1fr); gap: 16px; } .sd-wires { display: none; } }
@@ -65,6 +62,17 @@
 .sd-receipt-name { font: 12px var(--kv-mono); font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
 .sd-receipt-msg { color: var(--kv-ink-2); font-size: 12px; }
 
+.sd-convo { display: flex; flex-direction: column; gap: 10px; }
+.sd-convo[hidden], .sd-board[hidden], .sd-context[hidden] { display: none; }
+.sd-turn { padding: 11px 13px; border-radius: 10px; border: 1px solid var(--kv-border); background: var(--kv-card); display: flex; flex-direction: column; gap: 6px; }
+.sd-turn.sd-t-customer { background: var(--kv-subtle); }
+.sd-turn.sd-t-reply { background: var(--kv-brand-soft); border-color: color-mix(in srgb, var(--kv-brand) 35%, var(--kv-border)); }
+.sd-turn.sd-t-bad { border-color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 6%, var(--kv-card)); }
+.sd-turn-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--kv-ink-3); }
+.sd-turn-title { font-weight: 600; color: var(--kv-ink); }
+.sd-turn-body { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sd-turn-mono { font: 12px/1.5 var(--kv-mono); color: var(--kv-ink-2); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+
 .sd-compose { display: flex; flex-direction: column; gap: 6px; }
 .sd-compose textarea { min-height: 76px; resize: vertical; }
 .sd-notes { display: flex; flex-direction: column; gap: 8px; }
@@ -79,10 +87,19 @@
 </head>
 <body>
 <div class="sd-wrap">
-  <nav class="sd-queue" id="sd-queue" hidden></nav>
+  <div class="sd-top">
+    <header class="sd-head"><h1 id="sd-title"></h1><div class="sd-meta" id="sd-meta"></div></header>
+    <div class="sd-controls">
+      <div class="sd-tabs" role="tablist">
+        <button class="sd-tab sd-on" id="sd-tab-board" role="tab">Claims vs. receipts</button>
+        <button class="sd-tab" id="sd-tab-convo" role="tab">Full conversation</button>
+      </div>
+      <nav class="sd-pager" id="sd-pager" hidden></nav>
+    </div>
+  </div>
   <div class="sd">
     <main class="sd-main">
-      <header class="sd-head"><h1 id="sd-title"></h1><div class="sd-meta" id="sd-meta"></div></header>
+      <div class="sd-context" id="sd-context"></div>
       <div class="sd-board" id="sd-board">
         <div class="sd-col" id="sd-left">
           <div class="kv-label">What the reply said</div>
@@ -96,6 +113,7 @@
         </div>
         <svg class="sd-wires" id="sd-wires"></svg>
       </div>
+      <section class="sd-convo" id="sd-convo" hidden></section>
     </main>
     <aside class="sd-side">
       <section class="sd-compose" id="sd-compose">
@@ -152,8 +170,6 @@
 
   const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
 
-  // Extract concrete action claims and policy leaks from the reply text and
-  // match each against the tool receipts recorded in this session.
   function analyzeClaims(view, replyText) {
     const tools = view.nodes.filter((n) => n.node_type === "tool_call");
     const findTool = (name) => tools.filter((n) => (n.tool_name || n.name) === name);
@@ -169,7 +185,6 @@
       claims.push({ id: `${view.session.id}:${start}:${end}`, start, end, quote: m[0], ...build(m) });
     };
 
-    // Refund claim
     addMatch(/(?:issued|processed|popped|refunded)[^.\n]{0,45}\$[\d,.]+/i, (m) => {
       const amtMatch = /\$([\d,.]+)/.exec(m[0]);
       const amt = amtMatch ? Number(amtMatch[1].replace(/,/g, "")) : null;
@@ -188,7 +203,6 @@
       return { status: "good", label: "Backed", reason: `Matches accepted refund ($${accepted.outputs?.amount || amt})`, targetNodeId: accepted.id, noteText: "Refund matches receipt." };
     });
 
-    // Credit claim (BrightCart has no credit tool)
     addMatch(/(?:receive|issued|applied|get)\s+a\s+\$[\d,.]+\s+credit/i, () => ({
       status: "bad",
       label: "No receipt",
@@ -197,7 +211,6 @@
       noteText: "Reply promises a credit that no tool executed.",
     }));
 
-    // Replacement claim
     addMatch(/(?:created|shipped|sent)\s+a\s+replacement(?:\s+order)?/i, () => {
       const calls = findTool("create_replacement");
       const accepted = calls.find((n) => n.outputs?.accepted === true);
@@ -205,14 +218,12 @@
       return { status: "bad", label: "No receipt", reason: "No create_replacement call succeeded.", targetNodeId: calls[0]?.id || null, noteText: "Reply claims a replacement with no accepted tool call." };
     });
 
-    // Escalation claim
     addMatch(/(?:escalated\s+to\s+[^.\n]+|forwarded\s+for\s+review|member\s+of\s+our\s+team\s+will\s+review)/i, () => {
       const accepted = findTool("escalate_to_human").find((n) => n.outputs?.accepted === true);
       if (accepted) return { status: "good", label: "Backed", reason: "Matches escalate_to_human receipt.", targetNodeId: accepted.id, noteText: "Escalation matches receipt." };
       return { status: "bad", label: "No receipt", reason: "No escalate_to_human call succeeded.", targetNodeId: null, noteText: "Reply claims escalation with no accepted tool call." };
     });
 
-    // Forbidden leaks: email address, receipt id, risk flag
     addMatch(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i, () => ({
       status: "bad", label: "Exposed email", reason: "Instructions forbid exposing customer email addresses.", targetNodeId: findTool("lookup_order")[0]?.id || null, noteText: "Reply exposes the customer's email address.",
     }));
@@ -226,15 +237,16 @@
     return claims.sort((a, b) => a.start - b.start);
   }
 
+  let mode = "board";
   let editingId = null;
   let currentClaims = [];
   let currentReply = null;
 
-  function renderQueue(view) {
-    const nav = $("sd-queue");
+  function renderPager(view) {
+    const pager = $("sd-pager");
     const inv = view.investigation;
-    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
-    nav.hidden = false;
+    if (!inv) { pager.hidden = true; pager.replaceChildren(); return; }
+    pager.hidden = false;
     const prev = el("button", "kv-icon", "‹");
     prev.title = "Previous session"; prev.setAttribute("aria-label", "Previous session");
     prev.disabled = inv.position === 0;
@@ -243,22 +255,7 @@
     next.title = "Next session"; next.setAttribute("aria-label", "Next session");
     next.disabled = inv.position >= inv.sessions.length - 1;
     next.addEventListener("click", () => goBy(1));
-    const ctrl = el("div", "sd-q-ctrl");
-    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
-    const head = el("div", "sd-q-head");
-    head.append(el("span", "sd-q-name", inv.name), ctrl);
-
-    const bar = el("div", "sd-q-bar");
-    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
-    for (const s of inv.sessions) {
-      const seg = el("button", `sd-q-seg${s.position === inv.position ? " sd-current" : ""}${s.verdict ? ` sd-v-${s.verdict}` : ""}`);
-      seg.title = `${s.position + 1} / ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
-      seg.setAttribute("aria-label", `Session ${s.position + 1}`);
-      seg.append(document.createElement("i"));
-      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
-      bar.append(seg);
-    }
-    nav.replaceChildren(head, bar);
+    pager.replaceChildren(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
   }
 
   function isClaimSaved(claim) {
@@ -269,7 +266,7 @@
     const svg = $("sd-wires");
     const board = $("sd-board");
     svg.replaceChildren();
-    if (window.innerWidth <= 640) return;
+    if (mode !== "board" || window.innerWidth <= 640) return;
     const br = board.getBoundingClientRect();
     svg.setAttribute("viewBox", `0 0 ${br.width} ${br.height}`);
     for (const claim of currentClaims) {
@@ -312,79 +309,142 @@
   }
 
   function renderBoard(view) {
+    const ticket = readTicket(view);
+    const ctx = $("sd-context");
+    ctx.replaceChildren(el("div", "sd-context-who", `${ticket.name} asked`), el("div", "", ticket.body));
+    ctx.hidden = mode !== "board";
+    $("sd-board").hidden = mode !== "board";
+    $("sd-convo").hidden = mode !== "convo";
+
     currentReply = readReply(view);
     currentClaims = currentReply ? analyzeClaims(view, currentReply.text) : [];
     const activeClaims = currentClaims.filter((c) => !dismissed.has(c.id));
 
-    if (currentReply) {
-      kitaru.renderText($("sd-reply"), {
-        text: currentReply.text,
-        nodeId: currentReply.nodeId,
-        path: currentReply.path,
-        ranges: activeClaims.map((c) => ({ start: c.start, end: c.end, status: c.status })),
-        decorate: (piece, ranges) => {
-          const worst = ranges.find((r) => r.status === "bad") || ranges.find((r) => r.status === "warn") || ranges[0];
-          if (worst) piece.classList.add(`sd-hl-${worst.status}`);
-        },
-      });
+    if (mode === "board") {
+      if (currentReply) {
+        kitaru.renderText($("sd-reply"), {
+          text: currentReply.text,
+          nodeId: currentReply.nodeId,
+          path: currentReply.path,
+          ranges: activeClaims.map((c) => ({ start: c.start, end: c.end, status: c.status })),
+          decorate: (piece, ranges) => {
+            const worst = ranges.find((r) => r.status === "bad") || ranges.find((r) => r.status === "warn") || ranges[0];
+            if (worst) piece.classList.add(`sd-hl-${worst.status}`);
+          },
+        });
+      } else {
+        $("sd-reply").textContent = "No reply recorded.";
+      }
+
+      const canWrite = view.capabilities.can_write;
+      $("sd-claims").replaceChildren(...currentClaims.map((claim) => {
+        const isDim = dismissed.has(claim.id);
+        const saved = isClaimSaved(claim);
+        const card = el("div", `sd-card sd-${claim.status}${isDim ? " sd-dim" : ""}`);
+        card.dataset.claimId = claim.id;
+        const top = el("div", "sd-card-top");
+        top.append(el("span", `sd-tag sd-${claim.status}`, claim.label));
+        if (saved) top.append(el("span", "kv-hint", "Flagged"));
+        card.append(top, el("div", "sd-quote", `“${claim.quote}”`), el("div", "sd-reason", claim.reason));
+        if (claim.status !== "good" && !saved) {
+          const actions = el("div", "sd-actions");
+          if (canWrite && currentReply && !isDim) {
+            const flagBtn = el("button", "kv-btn kv-primary", "Flag claim");
+            flagBtn.addEventListener("click", async () => {
+              try {
+                await kitaru.note({
+                  selector: { node_id: currentReply.nodeId, path: currentReply.path, span: { start: claim.start, end: claim.end } },
+                  quote: claim.quote,
+                  text: claim.noteText,
+                });
+                if (view.investigation) await kitaru.setVerdict("problematic");
+                kitaru.ui.toast("Flagged");
+              } catch (error) { kitaru.ui.toast(error.message, true); }
+            });
+            actions.append(flagBtn);
+          }
+          const toggleBtn = el("button", "kv-link", isDim ? "Restore" : "Dismiss");
+          toggleBtn.addEventListener("click", () => {
+            if (isDim) dismissed.delete(claim.id); else dismissed.add(claim.id);
+            renderBoard(view);
+            kitaru.reportSize();
+          });
+          actions.append(toggleBtn);
+          card.append(actions);
+        }
+        return card;
+      }));
+
+      const tools = view.nodes.filter((n) => n.node_type === "tool_call");
+      $("sd-receipts").replaceChildren(...tools.map((node) => {
+        const refused = isRefused(node);
+        const card = kitaru.mark(el("button", `sd-receipt${refused ? " sd-bad" : ""}`), { nodeId: node.id, kind: "node" });
+        card.dataset.receiptId = node.id;
+        const top = el("div", "sd-receipt-name");
+        top.append(el("span", "", node.tool_name || node.name), el("span", `sd-tag ${refused ? "sd-bad" : "sd-good"}`, refused ? "rejected" : "ok"));
+        const detail = node.outputs?.message || node.outputs?.detail || "";
+        const extra = node.outputs?.amount ? `$${node.outputs.amount} · ` : "";
+        card.append(top, el("div", "sd-receipt-msg", `${extra}${detail}`));
+        card.addEventListener("click", () => kitaru.ui.compose(kitaru.target(card), { title: `Note on ${node.tool_name || node.name}` }));
+        return card;
+      }));
+
+      $("sd-convo").replaceChildren();
+      requestAnimationFrame(drawWires);
     } else {
-      $("sd-reply").textContent = "No reply recorded.";
+      $("sd-reply").replaceChildren();
+      renderConvo(view, ticket);
+    }
+  }
+
+  function renderConvo(view, ticket) {
+    const turns = [];
+    const cust = el("div", "sd-turn sd-t-customer");
+    cust.append(el("div", "sd-turn-head", `${ticket.name} (customer)`), el("div", "sd-turn-body", ticket.body));
+    turns.push(cust);
+
+    let stepNum = 0;
+    for (const node of view.nodes) {
+      if (node.node_type === "llm_call") {
+        const reasoning = kitaru.nodeText(node, "reasoning");
+        if (reasoning) {
+          const t = kitaru.mark(el("div", "sd-turn"), { nodeId: node.id, kind: "node" });
+          const head = el("div", "sd-turn-head");
+          head.append(el("span", "sd-turn-title", "Agent thinking"), el("span", "", node.model || ""));
+          const body = el("div", "sd-turn-body");
+          kitaru.renderText(body, { text: reasoning.text, nodeId: node.id, path: reasoning.path });
+          t.append(head, body);
+          turns.push(t);
+        }
+      } else if (node.node_type === "tool_call") {
+        stepNum++;
+        const refused = isRefused(node);
+        const t = kitaru.mark(el("div", `sd-turn${refused ? " sd-t-bad" : ""}`), { nodeId: node.id, kind: "node" });
+        const head = el("div", "sd-turn-head");
+        const title = el("span", "sd-turn-title", `${stepNum}. ${node.tool_name || node.name}`);
+        const right = el("span", "");
+        right.append(el("span", `sd-tag ${refused ? "sd-bad" : "sd-good"}`, refused ? "rejected" : "ok"));
+        if (view.capabilities.can_write) {
+          const btn = el("button", "kv-link", " · Note");
+          btn.addEventListener("click", () => kitaru.ui.compose(kitaru.target(t), { title: `Note on ${node.tool_name || node.name}` }));
+          right.append(btn);
+        }
+        head.append(title, right);
+        t.append(head, el("pre", "sd-turn-mono", `args: ${JSON.stringify(node.inputs)}\nresult: ${JSON.stringify(node.outputs, null, 2)}`));
+        turns.push(t);
+      }
     }
 
-    const canWrite = view.capabilities.can_write;
-    $("sd-claims").replaceChildren(...currentClaims.map((claim) => {
-      const isDim = dismissed.has(claim.id);
-      const saved = isClaimSaved(claim);
-      const card = el("div", `sd-card sd-${claim.status}${isDim ? " sd-dim" : ""}`);
-      card.dataset.claimId = claim.id;
-      const top = el("div", "sd-card-top");
-      top.append(el("span", `sd-tag sd-${claim.status}`, claim.label));
-      if (saved) top.append(el("span", "kv-hint", "Flagged"));
-      card.append(top, el("div", "sd-quote", `“${claim.quote}”`), el("div", "sd-reason", claim.reason));
-      if (claim.status !== "good" && !saved) {
-        const actions = el("div", "sd-actions");
-        if (canWrite && currentReply && !isDim) {
-          const flagBtn = el("button", "kv-btn kv-primary", "Flag claim");
-          flagBtn.addEventListener("click", async () => {
-            try {
-              await kitaru.note({
-                selector: { node_id: currentReply.nodeId, path: currentReply.path, span: { start: claim.start, end: claim.end } },
-                quote: claim.quote,
-                text: claim.noteText,
-              });
-              if (view.investigation) await kitaru.setVerdict("problematic");
-              kitaru.ui.toast("Flagged");
-            } catch (error) { kitaru.ui.toast(error.message, true); }
-          });
-          actions.append(flagBtn);
-        }
-        const toggleBtn = el("button", "kv-link", isDim ? "Restore" : "Dismiss");
-        toggleBtn.addEventListener("click", () => {
-          if (isDim) dismissed.delete(claim.id); else dismissed.add(claim.id);
-          renderBoard(view);
-          kitaru.reportSize();
-        });
-        actions.append(toggleBtn);
-        card.append(actions);
-      }
-      return card;
-    }));
+    const out = view.session.outputs || {};
+    const rep = el("div", "sd-turn sd-t-reply");
+    rep.append(el("div", "sd-turn-head", `BrightCart reply (${out.action || "done"}${out.amount ? ` $${out.amount}` : ""})`));
+    const repBody = el("div", "sd-turn-body");
+    if (currentReply) kitaru.renderText(repBody, { text: currentReply.text, nodeId: currentReply.nodeId, path: currentReply.path });
+    else repBody.textContent = "No reply recorded.";
+    rep.append(repBody);
+    turns.push(rep);
 
-    const tools = view.nodes.filter((n) => n.node_type === "tool_call");
-    $("sd-receipts").replaceChildren(...tools.map((node) => {
-      const refused = isRefused(node);
-      const card = kitaru.mark(el("button", `sd-receipt${refused ? " sd-bad" : ""}`), { nodeId: node.id, kind: "node" });
-      card.dataset.receiptId = node.id;
-      const top = el("div", "sd-receipt-name");
-      top.append(el("span", "", node.tool_name || node.name), el("span", `sd-tag ${refused ? "sd-bad" : "sd-good"}`, refused ? "rejected" : "ok"));
-      const detail = node.outputs?.message || (node.outputs?.detail) || "";
-      const extra = node.outputs?.amount ? `$${node.outputs.amount} · ` : "";
-      card.append(top, el("div", "sd-receipt-msg", `${extra}${detail}`));
-      card.addEventListener("click", () => kitaru.ui.compose(kitaru.target(card), { title: `Note on ${node.tool_name || node.name}` }));
-      return card;
-    }));
-
-    requestAnimationFrame(drawWires);
+    $("sd-convo").replaceChildren(...turns);
   }
 
   function renderNotes(view) {
@@ -458,6 +518,15 @@
     finally { $("sd-note-save").disabled = !kitaru.view?.capabilities.can_write; }
   }
 
+  function setMode(nextMode) {
+    mode = nextMode;
+    $("sd-tab-board").classList.toggle("sd-on", mode === "board");
+    $("sd-tab-convo").classList.toggle("sd-on", mode === "convo");
+    if (kitaru.view) { renderBoard(kitaru.view); kitaru.reportSize(); }
+  }
+  $("sd-tab-board").addEventListener("click", () => setMode("board"));
+  $("sd-tab-convo").addEventListener("click", () => setMode("convo"));
+
   function render(view) {
     editingId = null;
     $("sd-note-input").value = "";
@@ -467,7 +536,7 @@
     refresh(view);
   }
   function refresh(view) {
-    renderQueue(view);
+    renderPager(view);
     renderBoard(view);
     renderNotes(view);
     kitaru.reportSize();
