@@ -30,6 +30,7 @@ Generate the sample BrightCart returns fixtures and bundle the offline preview p
 ```bash
 uv run fixtures.py       # writes fixtures.json
 uv run bake.py           # bakes cross-session data into the 5 multi-run/judge viewers
+uv run bake_audio.py     # optional: regenerates pre-baked neural TTS audio in read-aloud.html
 uv run build_preview.py  # writes preview.html using Kitaru's viewer runtime
 ```
 
@@ -46,6 +47,7 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 | [`cost-skyline`](viewers/cost-skyline.html) | Single session | Draws LLM calls as lit-window skyline buildings (height = tokens, roof = output tokens, width = duration) above an underground tool subway rail (green stations for ok, red `×` for refused). Click any building or station to inspect and note it. |
 | [`argument-sheet`](viewers/argument-sheet.html) | Single session | Flattens every tool call into a sortable spreadsheet with clickable argument pills (anchored to `/inputs/<key>`) and highlights odd or refused arguments. |
 | [`pixel-office-replay`](viewers/pixel-office-replay.html) | Single session | Animates a 16-bit pixel robot walking across the office desks touched by the run (`Play`, `⏮`/`⏭`, speed `1×`/`2×`/`4×`). Past moves fade to faint footprints, refused desks flash red, and clicking any desk inspects and annotates that step. |
+| [`group-chat`](viewers/group-chat.html) | Single session | Renders the trace as a workplace chat channel between the customer, the agent, and each tool bot (`OrderBot`, `PolicyBot`, `ShippingBot`, `RefundBot`, `EscalationBot`), with filter toggle, collapsible raw JSON, and saved notes shown as threaded replies. |
 
 ### Find bugs
 
@@ -68,6 +70,7 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 | [`red-pen-wall`](viewers/red-pen-wall.html) | Single session + queue memory | Proofreader's sheet with the red pen already in your hand: drag across words to save span notes immediately (`R` red, `G` green). Offending phrases drop onto a newspaper-clipping wall sized by how often they recur. |
 | [`rewrite-it`](viewers/rewrite-it.html) | Single session | Borderless editorial page for rewriting the reply into what you would actually send, paired with a DNA edit strip and live word-level tracked changes (auto-saves as you pause, `Esc` reverts). |
 | [`which-would-you-rather-receive`](viewers/which-would-you-rather-receive.html) | Baked comparison | Blind pairwise A/B judgment of two serif letter replies with zero rubric (`1`–`4` keys). Picking flips both cards, drops a wax seal on the winner, and builds a tally of your picks so far. |
+| [`read-aloud`](viewers/read-aloud.html) | Pre-baked neural audio + live fallback | Screenplay table-read of the customer email, optional tool stage directions, and agent reply with pre-baked neural voices (and filtered natural browser voices on live sessions). Press `W` at any jarring phrase to drop a red timestamped wince span note without stopping playback. |
 
 ### Compare and patterns
 
@@ -83,5 +86,4 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 | --- | --- | --- |
 | [`beat-the-judge`](viewers/beat-the-judge.html) | Baked judge + queue memory | Judge Pass or Fail (`P`/`F`) while the LLM judge's ruling sits face down; your click stamps your call, flips the judge's card, flags disagreements, and builds an honest 2×2 scorecard. |
 | [`judge-on-trial`](viewers/judge-on-trial.html) | Baked judge | Numbered transcript of the LLM judge's rationale paired with raw trace exhibits. Mark each sentence `Wrong` or `Accurate`, click an exhibit to cite a contradiction, and record whether the judge got it right without altering the agent's verdict. |
-
-Three more viewers remain in the series: `read-aloud`, `sound`, and `from-notes-to-a-check`.
+| [`from-notes-to-a-check`](viewers/from-notes-to-a-check.html) | Single session + queue memory | Pick one spotted bug or saved note from the session and turn that single finding into one focused check: a runnable `pytest` assertion for deterministic tool/policy rules or a pass/fail LLM judge rubric for tone and wording, tested live on this session and across sessions visited in this sitting. |

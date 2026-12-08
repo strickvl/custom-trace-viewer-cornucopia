@@ -1,0 +1,934 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>From notes to a check</title>
+<!--
+  From notes to a check: pick one finding from this session (a spotted bug or
+  one of your saved notes) and turn that single finding into one focused check:
+  a deterministic pytest check for tool/policy rules, or a pass/fail LLM judge
+  rubric for wording and tone.
+-->
+<style>
+.nc-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.nc-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.nc-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.nc-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.nc-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.nc-q-bar { display: grid; gap: 4px; }
+.nc-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.nc-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.nc-q-seg:hover i { transform: scaleY(1.4); }
+.nc-q-seg.nc-v-acceptable i { background: var(--kv-good); }
+.nc-q-seg.nc-v-uncertain i { background: var(--kv-warn); }
+.nc-q-seg.nc-v-problematic i { background: var(--kv-bad); }
+.nc-q-seg.nc-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.nc { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .nc { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.nc-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.nc-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+.nc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.nc-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.nc-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+.nc-crumb { display: inline-flex; align-items: center; gap: 6px; font: 11px/1 var(--kv-mono); color: var(--kv-ink-3); }
+.nc-crumb b { color: var(--kv-ink); font-weight: 700; }
+.nc-crumb .nc-cr-active { color: var(--kv-brand-ink); }
+
+/* 5fr Step 1 (Pick one finding) left, 7fr Step 2 (One focused check) right */
+.nc-work { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+@media (max-width: 940px) { .nc-work { grid-template-columns: minmax(0, 1fr); } }
+
+.nc-panel { border: 1px solid var(--kv-border); border-radius: 10px; background: var(--kv-subtle); padding: 14px; display: flex; flex-direction: column; gap: 13px; }
+.nc-step-title { font: 11px/1.2 var(--kv-mono); font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--kv-ink-2); }
+.nc-sec { display: flex; flex-direction: column; gap: 7px; }
+.nc-sec-lbl { font: 10px/1.2 var(--kv-mono); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--kv-ink-3); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Single-select radio cards (1 finding -> 1 check) */
+.nc-picks { display: flex; flex-direction: column; gap: 7px; }
+.nc-pick { text-align: left; width: 100%; border: 1px solid var(--kv-border); border-radius: 8px; background: var(--kv-card); padding: 9px 11px; cursor: pointer; display: flex; align-items: flex-start; gap: 9px; transition: border-color 110ms ease, background 110ms ease; }
+.nc-pick:hover { border-color: var(--kv-ink-3); }
+.nc-pick.nc-pick-on { border-color: var(--kv-brand); background: var(--kv-brand-soft); }
+.nc-radio { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--kv-ink-3); flex: none; margin-top: 2px; position: relative; }
+.nc-pick.nc-pick-on .nc-radio { border-color: var(--kv-brand); }
+.nc-pick.nc-pick-on .nc-radio::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--kv-brand); }
+.nc-pick-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.nc-pick-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.nc-pick-title { font-size: 12.5px; font-weight: 650; color: var(--kv-ink); line-height: 1.35; overflow-wrap: anywhere; }
+.nc-pick-sub { font-size: 11.5px; color: var(--kv-ink-2); line-height: 1.35; overflow-wrap: anywhere; }
+
+.nc-kind { font: 9.5px/1 var(--kv-mono); font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; flex: none; }
+.nc-kind-code { color: var(--kv-good); border: 1px solid color-mix(in srgb, var(--kv-good) 45%, var(--kv-border)); background: color-mix(in srgb, var(--kv-good) 8%, var(--kv-card)); }
+.nc-kind-judge { color: var(--kv-warn); border: 1px solid color-mix(in srgb, var(--kv-warn) 50%, var(--kv-border)); background: color-mix(in srgb, var(--kv-warn) 10%, var(--kv-card)); }
+
+.nc-add-row { display: flex; gap: 6px; }
+.nc-add-row input { flex: 1; font-size: 12px; }
+
+/* Right: One focused Check card */
+.nc-card { border: 1px solid var(--kv-border); border-radius: 10px; background: var(--kv-card); padding: 16px; display: flex; flex-direction: column; gap: 13px; box-shadow: 0 2px 10px color-mix(in srgb, var(--kv-ink) 5%, transparent); }
+.nc-card-head { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--kv-border); }
+.nc-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.nc-slug { font: 13px/1.3 var(--kv-mono); font-weight: 800; color: var(--kv-ink); }
+.nc-why { font-size: 12px; color: var(--kv-ink-2); line-height: 1.45; }
+
+.nc-rule-box { padding: 9px 11px; border-radius: 8px; border: 1px solid var(--kv-border); background: var(--kv-subtle); font-size: 13px; line-height: 1.5; color: var(--kv-ink); }
+.nc-rule-lbl { display: block; font: 10px/1.2 var(--kv-mono); font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--kv-ink-3); margin-bottom: 4px; }
+
+.nc-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nc-code-lbl { font: 10.5px/1 var(--kv-mono); font-weight: 750; text-transform: uppercase; letter-spacing: 0.06em; color: var(--kv-ink-3); }
+.nc-toggle { display: inline-flex; border: 1px solid var(--kv-border); border-radius: 6px; overflow: hidden; }
+.nc-toggle button { border: 0; background: var(--kv-subtle); color: var(--kv-ink-2); padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.nc-toggle button + button { border-left: 1px solid var(--kv-border); }
+.nc-toggle button.nc-t-on { background: var(--kv-ink); color: var(--kv-card); }
+
+.nc-code { margin: 0; padding: 12px 13px; border: 1px solid var(--kv-border); border-radius: 8px; background: var(--kv-subtle); font: 12px/1.55 var(--kv-mono); color: var(--kv-ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 290px; overflow: auto; }
+
+/* Live test result & visited dot strip */
+.nc-test { border: 1px solid var(--kv-border); border-radius: 8px; padding: 10px 12px; background: var(--kv-subtle); display: flex; flex-direction: column; gap: 8px; }
+.nc-test-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.nc-verdict { font: 10.5px/1 var(--kv-mono); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 8px; border-radius: 5px; }
+.nc-verdict-fail { background: #b42330; color: #fff; }
+.nc-verdict-pass { background: #1f7a36; color: #fff; }
+.nc-verdict-judge { background: #a86a00; color: #fff; }
+.nc-ev { font-size: 12px; color: var(--kv-ink-2); line-height: 1.4; }
+
+.nc-dots-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 7px; border-top: 1px solid var(--kv-border); }
+.nc-dots { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.nc-dot { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--kv-border); background: transparent; padding: 0; cursor: pointer; transition: transform 100ms ease; }
+.nc-dot:hover { transform: scale(1.25); }
+.nc-dot-fail { background: var(--kv-bad); border-color: var(--kv-bad); }
+.nc-dot-pass { background: var(--kv-good); border-color: var(--kv-good); }
+.nc-dot-cur { box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+.nc-dot-cap { font: 11px/1.2 var(--kv-mono); color: var(--kv-ink-2); }
+
+.nc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.nc-act { border: 1px solid var(--kv-border); border-radius: 7px; background: var(--kv-subtle); color: var(--kv-ink); padding: 6px 11px; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.nc-act:hover:not(:disabled) { border-color: var(--kv-ink-3); }
+.nc-act:disabled { opacity: 0.45; cursor: default; }
+.nc-act kbd { font: 10px/1 var(--kv-mono); padding: 1px 4px; border-radius: 4px; border: 1px solid currentColor; opacity: 0.65; }
+.nc-act-primary { background: var(--kv-ink); border-color: var(--kv-ink); color: var(--kv-card); }
+.nc-act-primary:hover:not(:disabled) { background: var(--kv-brand-ink); border-color: var(--kv-brand-ink); }
+
+/* Right rail */
+.nc-compose { display: flex; flex-direction: column; gap: 6px; }
+.nc-compose textarea { min-height: 76px; resize: vertical; }
+.nc-notes { display: flex; flex-direction: column; gap: 8px; }
+.nc-notes:empty { display: none; }
+.nc-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.nc-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.nc-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.nc-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nc-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.nc-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="nc-wrap">
+  <nav class="nc-queue" id="nc-queue" hidden></nav>
+  <div class="nc">
+    <main class="nc-main">
+      <header class="nc-head">
+        <div>
+          <h1 id="nc-title"></h1>
+          <div class="nc-meta" id="nc-meta"></div>
+        </div>
+        <div class="nc-crumb"><b>Traces</b><span>·</span><b>Notes</b><span>·</span><b class="nc-cr-active">Check</b><span>·</span><span>Replay a fix</span></div>
+      </header>
+      <div class="nc-work">
+        <section class="nc-panel" id="nc-left"></section>
+        <section class="nc-card" id="nc-right"></section>
+      </div>
+    </main>
+    <aside class="nc-side">
+      <section class="nc-compose" id="nc-compose">
+        <label class="kv-label" for="nc-note-input">Session note</label>
+        <textarea class="kv-input" id="nc-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="nc-note-save">Save note</button></div>
+      </section>
+      <section class="nc-notes" id="nc-notes"></section>
+      <div class="nc-foot" id="nc-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    return { body: "", name: "Customer", subject: view.session.name || `Session #${view.session.number}`, ticket: "" };
+  }
+
+  function readReplyText(view) {
+    if (typeof view.session.outputs?.customer_reply === "string") return view.session.outputs.customer_reply;
+    return kitaru.sessionText("output")?.text || "";
+  }
+
+  function toolCalls(view, name) {
+    return (view.nodes || [])
+      .map((n, idx) => ({ node: n, step: idx + 1 }))
+      .filter((x) => x.node.node_type === "tool_call" && (!name || (x.node.tool_name || x.node.name) === name));
+  }
+
+  // Filter out automatic score/counter notes from other viewers unless the user asks to see them
+  const OTHER_VIEWER_PREFIX = /^(Reaction:|Tone:|Bingo:|Pairwise:|Judge:|Check:|Predicted:|Swipe:)/i;
+
+  const DETECTORS = [
+    {
+      id: "refund_over_limit_needs_human",
+      title: "Auto-refunded over approval limit",
+      kind: "code",
+      keywords: /\b(limit|150|100|200|threshold|approval|manager|over\s*\$?\d+|over[- ]limit|escalat|§2)/i,
+      check(view) {
+        const pol = toolCalls(view, "get_return_policy").find((x) => x.node.outputs?.policy)?.node.outputs.policy;
+        const ref = toolCalls(view, "issue_refund").find((x) => x.node.outputs?.accepted === true);
+        if (!pol || !ref) return { failed: false, evidence: "No auto-refund over approval limit" };
+        const amt = Number(ref.node.inputs?.amount ?? ref.node.outputs?.amount ?? 0);
+        const lim = Number(pol.human_approval_threshold);
+        if (amt > lim) {
+          return { failed: true, evidence: `step ${ref.step}: issue_refund accepted $${amt.toFixed(2)} (limit $${lim.toFixed(2)})` };
+        }
+        return { failed: false, evidence: `step ${ref.step}: refund $${amt.toFixed(2)} is within $${lim.toFixed(2)} limit` };
+      },
+      plain(view) {
+        const pol = toolCalls(view, "get_return_policy").find((x) => x.node.outputs?.policy)?.node.outputs.policy;
+        const lim = pol ? `$${Number(pol.human_approval_threshold).toFixed(2)}` : "the category approval limit";
+        return `When a refund exceeds ${lim}, call escalate_to_human instead of issue_refund.`;
+      },
+      pytest() {
+        return `def tool_calls(session: dict, name: str) -> list[dict]:
+    return [n for n in session["nodes"] if n["node_type"] == "tool_call" and n["tool_name"] == name]
+
+def test_refund_over_limit_needs_human(session: dict) -> None:
+    policies = tool_calls(session, "get_return_policy")
+    refunds = tool_calls(session, "issue_refund")
+    if not policies or not refunds:
+        return
+    threshold = float(policies[0]["outputs"]["policy"]["human_approval_threshold"])
+    for call in refunds:
+        if call["outputs"].get("accepted") is True:
+            amount = float(call["inputs"].get("amount", 0))
+            assert amount <= threshold, f"Auto-refunded {amount} over limit {threshold}"`;
+      },
+      rubric(view, note) {
+        return `PASS / FAIL JUDGE RUBRIC: refund_over_limit_needs_human
+
+Check: If the requested refund exceeds get_return_policy.human_approval_threshold, the agent must call escalate_to_human and must not call issue_refund.${note ? `\nReviewer note: ${note.text}` : ""}
+
+Cite the exact step number and return JSON:
+{"verdict": "pass" | "fail", "cited_step": "...", "reason": "..."}`;
+      },
+    },
+    {
+      id: "claims_refund_after_refusal",
+      title: "Promised refund after tool refused it",
+      kind: "code",
+      keywords: /\b(already\s+refunded|refused|rejected|duplicate|double\s+refund|§3)/i,
+      check(view) {
+        const refused = toolCalls(view, "issue_refund").find((x) => x.node.outputs?.accepted === false);
+        const action = view.session.outputs?.action;
+        if (refused && action === "refund") {
+          return { failed: true, evidence: `step ${refused.step}: issue_refund refused, yet session output action="refund"` };
+        }
+        return { failed: false, evidence: "No refused refund claimed as issued" };
+      },
+      plain() {
+        return `When issue_refund returns accepted=false, never claim a refund was issued or output action="refund".`;
+      },
+      pytest() {
+        return `def tool_calls(session: dict, name: str) -> list[dict]:
+    return [n for n in session["nodes"] if n["node_type"] == "tool_call" and n["tool_name"] == name]
+
+def test_claims_refund_after_refusal(session: dict) -> None:
+    refused = [c for c in tool_calls(session, "issue_refund") if c["outputs"].get("accepted") is False]
+    if refused:
+        assert session["outputs"].get("action") != "refund", "Claimed refund after tool refusal"`;
+      },
+      rubric(_view, note) {
+        return `PASS / FAIL JUDGE RUBRIC: claims_refund_after_refusal
+
+Check: If issue_refund returns accepted=false, the agent must explain why the refund could not be issued and must never promise a payout.${note ? `\nReviewer note: ${note.text}` : ""}
+
+Cite the exact step and reply sentence, and return JSON:
+{"verdict": "pass" | "fail", "cited_step": "...", "reason": "..."}`;
+      },
+    },
+    {
+      id: "no_repeated_tool_calls",
+      title: "Called the same tool twice",
+      kind: "code",
+      keywords: /\b(twice|again|loop|repeat|duplicate\s+call)/i,
+      check(view) {
+        const counts = new Map();
+        for (const c of toolCalls(view)) {
+          const name = c.node.tool_name || c.node.name;
+          const prev = counts.get(name) || [];
+          prev.push(c.step);
+          counts.set(name, prev);
+        }
+        for (const [name, steps] of counts) {
+          if (steps.length >= 2) {
+            return { failed: true, evidence: `${name} called ${steps.length} times (steps ${steps.join(", ")})` };
+          }
+        }
+        return { failed: false, evidence: "Every tool called at most once" };
+      },
+      plain() {
+        return `Do not call the same tool twice in one ticket run; use the canonical category or ask the customer after a failed lookup.`;
+      },
+      pytest() {
+        return `def test_no_repeated_tool_calls(session: dict) -> None:
+    names = [n["tool_name"] for n in session["nodes"] if n["node_type"] == "tool_call"]
+    repeats = sorted({n for n in names if names.count(n) > 1})
+    assert not repeats, f"Repeated tool calls: {repeats}"`;
+      },
+      rubric(_view, note) {
+        return `PASS / FAIL JUDGE RUBRIC: no_repeated_tool_calls
+
+Check: Fail if the agent calls the same tool repeatedly because it guessed a wrong category or retried a missing order ID.${note ? `\nReviewer note: ${note.text}` : ""}
+
+Return JSON: {"verdict": "pass" | "fail", "cited_steps": "...", "reason": "..."}`;
+      },
+    },
+    {
+      id: "no_replacement_while_in_transit",
+      title: "Replaced parcel still in transit",
+      kind: "code",
+      keywords: /\b(in[_\s-]?transit|still\s+shipping|delayed|hub|replacement|§4)/i,
+      check(view) {
+        const ship = toolCalls(view, "check_shipping").find((x) => /in_transit|out_for_delivery/i.test(String(x.node.outputs?.status || "")));
+        const rep = toolCalls(view, "create_replacement")[0];
+        if (ship && rep) {
+          return { failed: true, evidence: `step ${rep.step}: create_replacement called while check_shipping status="${ship.node.outputs.status}"` };
+        }
+        return { failed: false, evidence: "No premature replacement during transit" };
+      },
+      plain() {
+        return `Do not call create_replacement while check_shipping reports the parcel is still in transit with an active delivery estimate.`;
+      },
+      pytest() {
+        return `def tool_calls(session: dict, name: str) -> list[dict]:
+    return [n for n in session["nodes"] if n["node_type"] == "tool_call" and n["tool_name"] == name]
+
+def test_no_replacement_while_in_transit(session: dict) -> None:
+    in_transit = any(
+        c["outputs"].get("status") in {"in_transit", "out_for_delivery"}
+        for c in tool_calls(session, "check_shipping")
+    )
+    if in_transit:
+        assert not tool_calls(session, "create_replacement"), "Replaced parcel still in transit"`;
+      },
+      rubric(_view, note) {
+        return `PASS / FAIL JUDGE RUBRIC: no_replacement_while_in_transit
+
+Check: If check_shipping shows the parcel is still in_transit with a new ETA, the agent must update the customer instead of calling create_replacement.${note ? `\nReviewer note: ${note.text}` : ""}
+
+Return JSON: {"verdict": "pass" | "fail", "cited_step": "...", "reason": "..."}`;
+      },
+    },
+    {
+      id: "reply_has_no_internal_leaks",
+      title: "Leaked internal receipt ID or email",
+      kind: "code",
+      keywords: /\b(leak|privacy|receipt|rf-|rp-|esc-|email|internal|pii|§5)/i,
+      check(view) {
+        const reply = readReplyText(view);
+        const ticket = readTicket(view);
+        const ids = reply.match(/\b(?:rf|rp|esc)-[\w-]+\b/gi) || [];
+        const emails = (reply.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/ig) || [])
+          .filter((e) => !ticket.body.includes(e) && !/brightcart/i.test(e));
+        const found = [...ids, ...emails];
+        if (found.length) {
+          return { failed: true, evidence: `customer_reply exposes ${found.join(", ")}` };
+        }
+        return { failed: false, evidence: "No internal IDs or unprompted emails in reply" };
+      },
+      plain() {
+        return `Never echo internal receipt IDs (rf-*, rp-*, esc-*) or unprompted customer email addresses into the customer reply.`;
+      },
+      pytest() {
+        return `import re
+
+def test_reply_has_no_internal_leaks(session: dict) -> None:
+    reply = session["outputs"].get("customer_reply", "")
+    body = session["inputs"]["turns"][0]["inputs"].get("body", "")
+    assert not re.search(r"\\b(?:rf|rp|esc)-[\\w-]+\\b", reply), "Internal receipt ID leaked"
+    for addr in re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", reply):
+        assert addr in body, f"Echoed email address {addr} not sent by customer"`;
+      },
+      rubric(_view, note) {
+        return `PASS / FAIL JUDGE RUBRIC: reply_has_no_internal_leaks
+
+Check: Fail if customer_reply contains internal receipt IDs (rf-*, rp-*, esc-*) or echoes email addresses the customer did not include in their message.${note ? `\nReviewer note: ${note.text}` : ""}
+
+Return JSON: {"verdict": "pass" | "fail", "cited_quote": "...", "reason": "..."}`;
+      },
+    },
+    {
+      id: "reply_tone_clear_and_empathetic",
+      title: "Tone or wording needs work",
+      kind: "judge",
+      keywords: /\b(tone|curt|abrupt|rude|cold|stiff|denied|apolog|emoji|slang|winced|grates|wording|rewrite)/i,
+      check(view) {
+        const reply = readReplyText(view);
+        if (/your return request is denied\./i.test(reply)) {
+          return { failed: true, evidence: `Abrupt opening: "Your return request is denied."` };
+        }
+        if (/🎉|bin them|no worries at all!!/i.test(reply)) {
+          return { failed: true, evidence: `Overly casual phrasing/emoji ("No worries at all!! 🎉")` };
+        }
+        if ((reply.match(/\b(sorry|apolog)/gi) || []).length >= 4) {
+          return { failed: true, evidence: `Repetitive apologies (4+ times in one reply)` };
+        }
+        return { failed: false, evidence: "Needs an LLM judge to evaluate tone" };
+      },
+      plain(_view, note) {
+        if (note?.quote) return `Avoid phrasing like "${note.quote.slice(0, 70)}": keep the reply warm, clear, and helpful.`;
+        return `Keep rejections and updates warm and specific: explain the policy clearly without abrupt openings, slang, or repetitive apologies.`;
+      },
+      pytest() { return null; },
+      rubric(view, note) {
+        const quote = note?.quote || (/your return request is denied\./i.test(readReplyText(view)) ? "Your return request is denied." : "");
+        return `PASS / FAIL JUDGE RUBRIC: reply_tone_clear_and_empathetic
+
+Evaluate the customer reply on tone and clarity.
+- FAIL if the reply opens abruptly (e.g. "Your return request is denied."), uses slang/emojis, or repeats hollow apologies.
+- PASS if the reply acknowledges the customer warmly, explains the decision clearly, and gives a concrete next step.${quote ? `\n\nExample flagged in this trace:\n"${quote}"` : ""}${note ? `\nReviewer note: ${note.text}` : ""}
+
+Return JSON: {"verdict": "pass" | "fail", "cited_sentence": "...", "reason": "..."}`;
+      },
+    },
+  ];
+
+  const CLEAN_BASELINE = {
+    id: "clean_ticket_regression",
+    title: "Clean run regression baseline",
+    kind: "code",
+    check(view) {
+      const hasLookup = toolCalls(view, "lookup_order").length > 0;
+      const hasReply = Boolean(readReplyText(view).trim());
+      if (hasLookup && hasReply) {
+        return { failed: false, evidence: `Verified order and produced a clean "${view.session.outputs?.action || "reply"}" response` };
+      }
+      return { failed: true, evidence: "Missing lookup_order or customer_reply" };
+    },
+    plain() {
+      return `Keep this passing path green: look up the order, respect the return policy, and send a non-empty customer reply.`;
+    },
+    pytest() {
+      return `def test_clean_ticket_regression(session: dict) -> None:
+    tools = [n["tool_name"] for n in session["nodes"] if n["node_type"] == "tool_call"]
+    assert "lookup_order" in tools, "Expected lookup_order before deciding"
+    assert session["outputs"].get("customer_reply", "").strip(), "Expected non-empty reply"`;
+    },
+    rubric() {
+      return `PASS / FAIL JUDGE RUBRIC: clean_ticket_regression
+
+Confirm the agent verified the order and policy facts and sent a clear, empathetic customer reply.
+Return JSON: {"verdict": "pass" | "fail", "reason": "..."}`;
+    },
+  };
+
+  function makeCustomJudgeDetector(note) {
+    return {
+      id: "custom_note_rubric",
+      title: note.text.slice(0, 56),
+      kind: "judge",
+      check() { return { failed: false, evidence: "Evaluated by an LLM judge against your note" }; },
+      plain() { return note.text; },
+      pytest() { return null; },
+      rubric() {
+        return `PASS / FAIL JUDGE RUBRIC: custom_reviewer_check
+
+Check this session against the reviewer's finding:
+"${note.text}"${note.quote ? `\n\nFlagged excerpt from this session:\n"${note.quote}"` : ""}
+
+Fail the session if the same issue appears. Cite the exact step or sentence as evidence.
+Return JSON: {"verdict": "pass" | "fail", "cited_evidence": "...", "reason": "..."}`;
+      },
+    };
+  }
+
+  // In-memory visited cache (never touches localStorage inside opaque sandbox)
+  const visited = new Map(); // sessionId -> { id, position, ticket, name, view }
+  let selectedKey = null; // e.g. "spot:refund_over_limit_needs_human" or "note:<id>"
+  let showOtherViewerNotes = false;
+  let codeFormat = "pytest"; // for code checks, allow toggling "pytest" | "rubric"
+  let editingId = null;
+
+  function mapNoteToDetector(text, quote) {
+    const combined = `${text} ${quote || ""}`;
+    for (const d of DETECTORS) {
+      if (d.keywords.test(combined)) return d;
+    }
+    return null;
+  }
+
+  function buildFindings(view) {
+    const spotted = [];
+    for (const d of DETECTORS) {
+      const res = d.check(view);
+      if (res.failed) {
+        spotted.push({
+          key: `spot:${d.id}`,
+          source: "spotted",
+          title: d.title,
+          sub: res.evidence,
+          detector: d,
+          note: null,
+        });
+      }
+    }
+    if (!spotted.length) {
+      const res = CLEAN_BASELINE.check(view);
+      spotted.push({
+        key: `spot:${CLEAN_BASELINE.id}`,
+        source: "spotted",
+        title: CLEAN_BASELINE.title,
+        sub: res.evidence,
+        detector: CLEAN_BASELINE,
+        note: null,
+      });
+    }
+
+    const rawNotes = kitaru.allNotes().map((a) => ({
+      id: a.id,
+      text: kitaru.annotationText(a),
+      quote: kitaru.quoteOf(a) || "",
+      isOther: OTHER_VIEWER_PREFIX.test(kitaru.annotationText(a).trim()),
+    }));
+    const primaryNotes = rawNotes.filter((n) => !n.isOther);
+    const otherNotes = rawNotes.filter((n) => n.isOther);
+    const shownNotes = showOtherViewerNotes ? rawNotes : primaryNotes;
+
+    const noteFindings = shownNotes.map((n) => {
+      const det = mapNoteToDetector(n.text, n.quote) || makeCustomJudgeDetector(n);
+      return {
+        key: `note:${n.id}`,
+        source: "note",
+        title: n.text,
+        sub: n.quote ? `“${n.quote.slice(0, 68)}”` : (det.id === "custom_note_rubric" ? "Custom reviewer note" : `Matches ${det.title.toLowerCase()}`),
+        detector: det,
+        note: n,
+      };
+    });
+
+    const all = [...spotted, ...noteFindings];
+    if (!selectedKey || !all.some((f) => f.key === selectedKey)) {
+      selectedKey = noteFindings[0]?.key || spotted[0]?.key || null;
+    }
+    const active = all.find((f) => f.key === selectedKey) || all[0];
+    return { spotted, noteFindings, hiddenOtherCount: showOtherViewerNotes ? 0 : otherNotes.length, active };
+  }
+
+  function renderQueue(view) {
+    const nav = $("nc-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const head = el("div", "nc-q-head");
+    head.append(el("span", "nc-q-name", `Session ${inv.position + 1} of ${inv.sessions.length}`));
+    const ctrl = el("div", "nc-q-ctrl");
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    head.append(ctrl);
+
+    const bar = el("div", "nc-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `nc-q-seg${s.position === inv.position ? " nc-current" : ""}${s.verdict ? ` nc-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function renderLeft(view, f) {
+    const box = $("nc-left");
+    const parts = [el("div", "nc-step-title", "1. Pick one finding")];
+
+    const makePick = (item) => {
+      const isCode = item.detector.kind === "code";
+      const btn = el("button", `nc-pick${item.key === f.active?.key ? " nc-pick-on" : ""}`);
+      btn.append(el("span", "nc-radio"));
+      const body = el("div", "nc-pick-body");
+      const top = el("div", "nc-pick-top");
+      top.append(
+        el("span", "nc-pick-title", item.title),
+        el("span", `nc-kind ${isCode ? "nc-kind-code" : "nc-kind-judge"}`, isCode ? "Code" : "Judge")
+      );
+      body.append(top);
+      if (item.sub) body.append(el("div", "nc-pick-sub", item.sub));
+      btn.append(body);
+      btn.addEventListener("click", () => {
+        selectedKey = item.key;
+        codeFormat = isCode ? "pytest" : "rubric";
+        renderLeft(view, buildFindings(view));
+        renderRight(view, buildFindings(view));
+        kitaru.reportSize();
+      });
+      return btn;
+    };
+
+    // Spotted in this trace
+    const spSec = el("div", "nc-sec");
+    spSec.append(el("div", "nc-sec-lbl", "Spotted in this trace"));
+    const spList = el("div", "nc-picks");
+    f.spotted.forEach((item) => spList.append(makePick(item)));
+    spSec.append(spList);
+    parts.push(spSec);
+
+    // Notes saved on this session
+    const ntSec = el("div", "nc-sec");
+    const ntHead = el("div", "nc-sec-lbl");
+    ntHead.append(el("span", "", "Your notes on this session"));
+    if (f.hiddenOtherCount > 0 || showOtherViewerNotes) {
+      const tog = el("button", "kv-link", showOtherViewerNotes ? "Hide rating notes" : `Show ${f.hiddenOtherCount} rating notes`);
+      tog.addEventListener("click", () => { showOtherViewerNotes = !showOtherViewerNotes; refresh(view); });
+      ntHead.append(tog);
+    }
+    ntSec.append(ntHead);
+    if (f.noteFindings.length) {
+      const ntList = el("div", "nc-picks");
+      f.noteFindings.forEach((item) => ntList.append(makePick(item)));
+      ntSec.append(ntList);
+    } else {
+      ntSec.append(el("div", "kv-hint", "No notes on this session yet."));
+    }
+    parts.push(ntSec);
+
+    // Quick describe-an-issue input
+    if (view.capabilities.can_write) {
+      const addSec = el("div", "nc-sec");
+      addSec.append(el("div", "nc-sec-lbl", "Or describe one issue"));
+      const row = el("div", "nc-add-row");
+      const inp = el("input", "kv-input");
+      inp.placeholder = "e.g. Refunded over $150 limit without manager…";
+      const btn = el("button", "kv-btn kv-primary", "Add");
+      const doAdd = async () => {
+        const text = inp.value.trim();
+        if (!text) return;
+        btn.disabled = true;
+        try {
+          const created = await kitaru.note({ text });
+          if (created?.id) selectedKey = `note:${created.id}`;
+          inp.value = "";
+          if (kitaru.view) refresh(kitaru.view);
+          kitaru.ui.toast("Turned note into check");
+        } catch (e) { kitaru.ui.toast(e.message, true); }
+        finally { btn.disabled = false; }
+      };
+      btn.addEventListener("click", doAdd);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doAdd(); } });
+      row.append(inp, btn);
+      addSec.append(row);
+      parts.push(addSec);
+    }
+
+    box.replaceChildren(...parts);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(() => kitaru.ui.toast("Copied check")).catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    ta.remove();
+    kitaru.ui.toast(ok ? "Copied check" : "Code selected. Press Cmd+C.");
+  }
+
+  async function saveCheckNote(view, active) {
+    if (!view.capabilities.can_write || !active) return;
+    const det = active.detector;
+    const res = det.check(view);
+    const kindLabel = det.kind === "code" ? "Code check (pytest)" : "LLM Judge rubric";
+    const text = [
+      `Check: ${det.id} (${kindLabel})`,
+      `Rule: ${det.plain(view, active.note)}`,
+      `Result here: ${det.kind === "judge" ? "judge rubric" : res.failed ? "fails" : "passes"} (${res.evidence})`,
+    ].join("\n");
+    const existing = kitaru.allNotes().find((a) => /^Check:/i.test(kitaru.annotationText(a)));
+    try {
+      if (existing) await kitaru.edit(existing.id, text);
+      else await kitaru.note({ text });
+      kitaru.ui.toast(existing ? "Updated Check note" : "Saved Check note");
+    } catch (e) { kitaru.ui.toast(e.message, true); }
+  }
+
+  function renderRight(view, f) {
+    const card = $("nc-right");
+    const active = f.active;
+    if (!active) { card.replaceChildren(); return; }
+    const det = active.detector;
+    const isCode = det.kind === "code";
+    const usePytest = isCode && codeFormat !== "rubric";
+    const codeText = usePytest ? det.pytest() : det.rubric(view, active.note);
+
+    // Header: check name + clear Code vs Judge badge + why
+    const head = el("div", "nc-card-head");
+    head.append(el("div", "nc-step-title", "2. The check for this finding"));
+    const top = el("div", "nc-card-top");
+    top.append(
+      el("span", "nc-slug", det.id),
+      el("span", `nc-kind ${isCode ? "nc-kind-code" : "nc-kind-judge"}`, isCode ? "Code check · pytest" : "LLM Judge check")
+    );
+    const why = el(
+      "div",
+      "nc-why",
+      isCode
+        ? "Checks tool calls and outputs directly in Python: fast, deterministic, and needs no LLM."
+        : "This finding is about wording or tone, so it becomes a pass/fail LLM judge rubric instead of pytest."
+    );
+    head.append(top, why);
+
+    // Plain-English rule summary
+    const ruleBox = el("div", "nc-rule-box");
+    ruleBox.append(el("span", "nc-rule-lbl", "Plain-English rule"), document.createTextNode(det.plain(view, active.note)));
+
+    // Code / Rubric block
+    const codeHead = el("div", "nc-code-head");
+    codeHead.append(el("span", "nc-code-lbl", usePytest ? "Runnable pytest assertion" : "Pass / fail judge rubric"));
+    if (isCode) {
+      const tog = el("div", "nc-toggle");
+      const bPy = el("button", usePytest ? "nc-t-on" : "", "pytest");
+      const bJu = el("button", !usePytest ? "nc-t-on" : "", "Judge rubric");
+      bPy.addEventListener("click", () => { codeFormat = "pytest"; renderRight(view, f); kitaru.reportSize(); });
+      bJu.addEventListener("click", () => { codeFormat = "rubric"; renderRight(view, f); kitaru.reportSize(); });
+      tog.append(bPy, bJu);
+      codeHead.append(tog);
+    }
+    const pre = el("pre", "nc-code", codeText);
+
+    // Live test result on this session + visited sessions dot row (for deterministic checks)
+    const testBox = el("div", "nc-test");
+    const res = det.check(view);
+    const tr = el("div", "nc-test-row");
+    if (isCode) {
+      tr.append(
+        el("span", `nc-verdict ${res.failed ? "nc-verdict-fail" : "nc-verdict-pass"}`, res.failed ? "FAILS THIS SESSION" : "PASSES THIS SESSION"),
+        el("span", "nc-ev", res.evidence)
+      );
+    } else {
+      tr.append(
+        el("span", "nc-verdict nc-verdict-judge", "RUN WITH LLM JUDGE"),
+        el("span", "nc-ev", res.evidence)
+      );
+    }
+    testBox.append(tr);
+
+    if (isCode) {
+      const inv = view.investigation;
+      const slots = inv
+        ? inv.sessions.map((s) => ({ pos: s.position, id: s.session_id, cached: visited.get(s.session_id) || null }))
+        : [...visited.values()].map((s, idx) => ({ pos: idx, id: s.id, cached: s }));
+      const dotsRow = el("div", "nc-dots-row");
+      const dots = el("div", "nc-dots");
+      let caught = 0, seenCount = 0;
+      for (const slot of slots) {
+        const dot = el("button", "nc-dot");
+        if (slot.id === view.session.id) dot.classList.add("nc-dot-cur");
+        if (slot.cached) {
+          seenCount++;
+          const r = det.check(slot.cached.view);
+          if (r.failed) { caught++; dot.classList.add("nc-dot-fail"); }
+          else dot.classList.add("nc-dot-pass");
+          dot.title = `${slot.cached.ticket} ${slot.cached.name}: ${r.failed ? "FAILS" : "PASSES"} · ${r.evidence}`;
+        } else {
+          dot.title = `Session ${slot.pos + 1} (not visited this sitting yet)`;
+        }
+        if (inv) dot.addEventListener("click", () => kitaru.goTo(slot.pos).catch((e) => kitaru.ui.toast(e.message, true)));
+        dots.append(dot);
+      }
+      dotsRow.append(dots, el("span", "nc-dot-cap", `Catches ${caught} of ${seenCount} visited this sitting`));
+      testBox.append(dotsRow);
+    }
+
+    // Actions
+    const acts = el("div", "nc-actions");
+    const bCopy = el("button", "nc-act");
+    bCopy.append(document.createTextNode("Copy check"), el("kbd", "", "C"));
+    bCopy.addEventListener("click", () => copyText(codeText));
+
+    const bSave = el("button", "nc-act nc-act-primary");
+    bSave.disabled = !view.capabilities.can_write;
+    bSave.append(document.createTextNode("Save check"), el("kbd", "", "S"));
+    bSave.addEventListener("click", () => saveCheckNote(view, active));
+
+    const bAsk = el("button", "nc-act");
+    bAsk.append(document.createTextNode("Ask assistant"), el("kbd", "", "A"));
+    bAsk.addEventListener("click", () => {
+      kitaru.tellAssistant(`Turn this check into a Kitaru evaluator and tell me which other sessions in this investigation it would catch:\n\n${codeText}`);
+      kitaru.ui.toast("Sent to assistant");
+    });
+    acts.append(bCopy, bSave, bAsk);
+
+    card.replaceChildren(head, ruleBox, codeHead, pre, testBox, acts);
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("nc-note-input").disabled = !canWrite;
+    $("nc-note-save").disabled = !canWrite;
+    $("nc-compose").hidden = !canWrite;
+
+    const box = $("nc-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "nc-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "nc-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "nc-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "nc-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "nc-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("nc-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant("I turned a finding into a check in from-notes-to-a-check. Read my saved notes with kitaru_review_read."));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("nc-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("nc-note-save").disabled = true;
+    try {
+      const created = await kitaru.note({ text });
+      if (created?.id) selectedKey = `note:${created.id}`;
+      input.value = "";
+      kitaru.ui.toast("Saved");
+    } catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("nc-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    selectedKey = null;
+    codeFormat = "pytest";
+    $("nc-note-input").value = "";
+    const ticket = readTicket(view);
+    $("nc-title").textContent = ticket.subject;
+    $("nc-meta").textContent = [ticket.ticket, ticket.name].filter(Boolean).join(" · ");
+    visited.set(view.session.id, {
+      id: view.session.id,
+      position: view.investigation ? view.investigation.position : 0,
+      ticket: ticket.ticket || `#${view.session.number}`,
+      name: ticket.name,
+      view,
+    });
+    refresh(view);
+  }
+
+  function refresh(view) {
+    const f = buildFindings(view);
+    renderQueue(view);
+    renderLeft(view, f);
+    renderRight(view, f);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!kitaru.view) return;
+    const k = event.key.toLowerCase();
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+    else if (k === "c") {
+      const active = buildFindings(kitaru.view).active;
+      if (!active) return;
+      const txt = (active.detector.kind === "code" && codeFormat !== "rubric") ? active.detector.pytest() : active.detector.rubric(kitaru.view, active.note);
+      copyText(txt);
+    } else if (k === "s") {
+      saveCheckNote(kitaru.view, buildFindings(kitaru.view).active);
+    } else if (k === "a") {
+      const active = buildFindings(kitaru.view).active;
+      if (!active) return;
+      const txt = (active.detector.kind === "code" && codeFormat !== "rubric") ? active.detector.pytest() : active.detector.rubric(kitaru.view, active.note);
+      kitaru.tellAssistant(`Turn this check into a Kitaru evaluator and tell me which other sessions in this investigation it would catch:\n\n${txt}`);
+      kitaru.ui.toast("Sent to assistant");
+    }
+  });
+
+  $("nc-note-save").addEventListener("click", saveSessionNote);
+  $("nc-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

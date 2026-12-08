@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Group chat</title>
+<!--
+  Group chat: renders the entire agent trace as a Slack workspace channel
+  between the Customer, the BrightCart Agent, and each Tool bot (OrderBot,
+  PolicyBot, ShippingBot, RefundBot, EscalationBot). Hover any message to
+  react or reply in thread; saved Kitaru notes show up right inside the thread.
+-->
+<style>
+.gc-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.gc-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.gc-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.gc-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.gc-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.gc-q-bar { display: grid; gap: 4px; }
+.gc-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.gc-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.gc-q-seg:hover i { transform: scaleY(1.4); }
+.gc-q-seg.gc-v-acceptable i { background: var(--kv-good); }
+.gc-q-seg.gc-v-uncertain i { background: var(--kv-warn); }
+.gc-q-seg.gc-v-problematic i { background: var(--kv-bad); }
+.gc-q-seg.gc-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.gc { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .gc { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.gc-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.gc-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+/* Authentic Slack app frame */
+.gc-app {
+  --sl-top: #350d36;
+  --sl-side: #3f0e40;
+  --sl-side-ink: rgba(255,255,255,0.78);
+  --sl-side-muted: rgba(255,255,255,0.52);
+  --sl-side-hover: rgba(255,255,255,0.10);
+  --sl-side-active: #1164a3;
+  --sl-side-line: rgba(255,255,255,0.12);
+  --sl-link: #1264a3;
+  --sl-mention-bg: rgba(29,155,209,0.12);
+  --sl-mention-ink: #1264a3;
+  --sl-green: #007a5a;
+  border: 1px solid var(--kv-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--kv-card);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--kv-ink) 9%, transparent);
+}
+:root[data-theme="dark"] .gc-app {
+  --sl-top: #121016;
+  --sl-side: #19171d;
+  --sl-side-active: #1d9bd1;
+  --sl-link: #5eb8e6;
+  --sl-mention-bg: rgba(29,155,209,0.18);
+  --sl-mention-ink: #70c7f0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .gc-app {
+    --sl-top: #121016;
+    --sl-side: #19171d;
+    --sl-side-active: #1d9bd1;
+    --sl-link: #5eb8e6;
+    --sl-mention-bg: rgba(29,155,209,0.18);
+    --sl-mention-ink: #70c7f0;
+  }
+}
+
+/* Slack top title bar */
+.gc-topbar { background: var(--sl-top); padding: 7px 12px; display: grid; grid-template-columns: 76px minmax(0, 1fr) 76px; align-items: center; gap: 8px; border-bottom: 1px solid var(--sl-side-line); }
+.gc-win-dots { display: inline-flex; gap: 6px; align-items: center; }
+.gc-win-dots i { width: 10px; height: 10px; border-radius: 50%; display: block; opacity: 0.72; }
+.gc-search { justify-self: center; width: 100%; max-width: 360px; background: rgba(255,255,255,0.16); color: rgba(255,255,255,0.85); border-radius: 6px; padding: 3px 10px; font-size: 11.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Workspace 2-column body: Slack aubergine sidebar + channel feed */
+.gc-ws { display: grid; grid-template-columns: 186px minmax(0, 1fr); min-height: 460px; }
+@media (max-width: 820px) { .gc-ws { grid-template-columns: minmax(0, 1fr); } .gc-sidebar { display: none; } }
+
+.gc-sidebar { background: var(--sl-side); color: var(--sl-side-ink); display: flex; flex-direction: column; padding: 10px 0 14px; gap: 14px; border-right: 1px solid var(--sl-side-line); user-select: none; }
+.gc-ws-head { padding: 0 14px 10px; border-bottom: 1px solid var(--sl-side-line); display: flex; flex-direction: column; gap: 3px; }
+.gc-ws-name { font-size: 14.5px; font-weight: 800; color: #fff; display: flex; align-items: center; justify-content: space-between; }
+.gc-ws-status { font-size: 11px; color: var(--sl-side-muted); display: inline-flex; align-items: center; gap: 5px; }
+.gc-dot-on { width: 8px; height: 8px; border-radius: 50%; background: #2bac76; display: inline-block; flex: none; }
+
+.gc-sb-sec { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
+.gc-sb-lbl { font-size: 11px; font-weight: 650; color: var(--sl-side-muted); padding: 2px 8px 4px; letter-spacing: 0.01em; }
+.gc-sb-item { border: 0; background: transparent; color: var(--sl-side-ink); text-align: left; padding: 4px 8px; border-radius: 6px; font-size: 12.5px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 6px; white-space: nowrap; overflow: hidden; }
+.gc-sb-item:hover { background: var(--sl-side-hover); color: #fff; }
+.gc-sb-item.gc-sb-on { background: var(--sl-side-active); color: #fff; font-weight: 650; }
+.gc-sb-item-l { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gc-sb-badge { background: #cd2553; color: #fff; font: 10px/1 var(--kv-sans); font-weight: 800; padding: 2px 5px; border-radius: 99px; flex: none; }
+.gc-sb-hash { opacity: 0.72; font-weight: 700; }
+
+/* Right channel pane */
+.gc-chan { display: flex; flex-direction: column; min-width: 0; background: var(--kv-card); }
+.gc-ch-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--kv-border); }
+.gc-ch-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.gc-ch-name { font-size: 15px; font-weight: 800; color: var(--kv-ink); }
+.gc-ch-topic { font-size: 12px; color: var(--kv-ink-3); }
+.gc-members { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--kv-border); border-radius: 6px; padding: 3px 7px; font-size: 11.5px; color: var(--kv-ink-2); flex: none; }
+.gc-mini-avs { display: inline-flex; }
+.gc-mini-av { width: 17px; height: 17px; border-radius: 4px; color: #fff; font: 8px/17px var(--kv-mono); font-weight: 800; text-align: center; margin-left: -3px; box-shadow: 0 0 0 1.5px var(--kv-card); }
+.gc-mini-av:first-child { margin-left: 0; }
+
+/* Date pill divider */
+.gc-date-row { display: flex; align-items: center; gap: 10px; padding: 10px 16px 4px; }
+.gc-date-row::before, .gc-date-row::after { content: ""; flex: 1; height: 1px; background: var(--kv-border); }
+.gc-date-pill { font-size: 11px; font-weight: 700; color: var(--kv-ink-2); border: 1px solid var(--kv-border); border-radius: 99px; padding: 2px 11px; background: var(--kv-card); }
+
+/* Feed messages */
+.gc-feed { display: flex; flex-direction: column; padding: 4px 0 8px; flex: 1; }
+.gc-msg { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; padding: 7px 16px; position: relative; transition: background 90ms ease; }
+.gc-msg:hover { background: var(--kv-subtle); }
+.gc-msg.gc-msg-bad { background: color-mix(in srgb, var(--kv-bad) 6%, var(--kv-card)); }
+.gc-msg.gc-msg-warn { background: color-mix(in srgb, var(--kv-warn) 5%, var(--kv-card)); }
+.gc-msg.gc-msg-dim { opacity: 0.35; }
+
+/* Slack floating hover action toolbar */
+.gc-hover-bar { position: absolute; top: -11px; right: 14px; display: none; align-items: center; gap: 2px; background: var(--kv-card); border: 1px solid var(--kv-border); border-radius: 7px; padding: 2px 4px; box-shadow: 0 2px 8px color-mix(in srgb, var(--kv-ink) 12%, transparent); z-index: 3; }
+.gc-msg:hover .gc-hover-bar, .gc-msg:focus-within .gc-hover-bar { display: inline-flex; }
+.gc-hbtn { border: 0; background: transparent; color: var(--kv-ink-2); padding: 3px 6px; border-radius: 5px; font-size: 11.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; }
+.gc-hbtn:hover:not(:disabled) { background: var(--kv-subtle); color: var(--kv-ink); }
+.gc-hbtn:disabled { opacity: 0.4; cursor: default; }
+
+.gc-av { width: 36px; height: 36px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font: 12px/1 var(--kv-mono); font-weight: 800; color: #fff; flex: none; margin-top: 2px; }
+.gc-av-cust { background: #4a5568; }
+.gc-av-agent { background: #e06c24; }
+.gc-av-order { background: #1d70b8; }
+.gc-av-policy { background: #6b46c1; }
+.gc-av-ship { background: #0d9488; }
+.gc-av-money { background: #007a5a; }
+.gc-av-bad { background: #cd2553; }
+.gc-av-esc { background: #b4690e; }
+
+.gc-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gc-mhead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gc-author { font-size: 13.5px; font-weight: 800; color: var(--kv-ink); }
+.gc-app-tag { font: 9.5px/1 var(--kv-sans); font-weight: 750; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 4px; border-radius: 3px; background: color-mix(in srgb, var(--kv-ink) 9%, transparent); color: var(--kv-ink-2); }
+.gc-alert-tag { font: 9.5px/1 var(--kv-mono); font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; }
+.gc-alert-bad { background: #cd2553; color: #fff; }
+.gc-alert-warn { background: color-mix(in srgb, var(--kv-warn) 18%, var(--kv-card)); color: var(--kv-warn); border: 1px solid color-mix(in srgb, var(--kv-warn) 45%, var(--kv-border)); }
+.gc-ts { font-size: 11px; color: var(--kv-ink-3); }
+
+.gc-text { font-size: 13.5px; line-height: 1.48; color: var(--kv-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gc-mention { font-weight: 600; padding: 0 4px; border-radius: 3px; background: var(--sl-mention-bg); color: var(--sl-mention-ink); }
+
+/* Slack attachment card (clean 1px hairline border) */
+.gc-att { margin-top: 3px; border: 1px solid var(--kv-border); border-radius: 7px; background: var(--kv-subtle); padding: 8px 11px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.gc-att-bad { border-color: color-mix(in srgb, var(--kv-bad) 50%, var(--kv-border)); background: color-mix(in srgb, var(--kv-bad) 5%, var(--kv-card)); }
+.gc-kv { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--kv-ink-2); }
+.gc-kv strong { color: var(--kv-ink); font-weight: 650; }
+.gc-raw-toggle { align-self: flex-start; border: 0; background: none; padding: 0; font-size: 11px; color: var(--sl-link); cursor: pointer; }
+.gc-raw-toggle:hover { text-decoration: underline; }
+.gc-raw { margin: 4px 0 0; font: 11px/1.45 var(--kv-mono); color: var(--kv-ink-2); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--kv-card); border: 1px solid var(--kv-border); border-radius: 6px; padding: 7px 9px; }
+
+/* Emoji reaction pills & Slack thread link */
+.gc-react-bar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 4px; }
+.gc-rpill { display: inline-flex; align-items: center; gap: 4px; border: 1px solid color-mix(in srgb, var(--sl-link) 45%, var(--kv-border)); background: var(--sl-mention-bg); color: var(--sl-link); border-radius: 99px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
+
+.gc-thread { margin-top: 5px; display: flex; flex-direction: column; gap: 6px; }
+.gc-tr-bar { border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 3px 6px; margin-left: -6px; width: fit-content; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--sl-link); font-weight: 700; transition: background 100ms ease, border-color 100ms ease; }
+.gc-tr-bar:hover { background: var(--kv-card); border-color: var(--kv-border); }
+.gc-tr-bar:hover .gc-tr-label { text-decoration: underline; }
+.gc-tr-hint { font-size: 11px; font-weight: 500; color: var(--kv-ink-3); }
+.gc-tr-av { width: 20px; height: 20px; border-radius: 4px; background: var(--kv-brand); color: #fff; font: 9px/20px var(--kv-mono); font-weight: 800; text-align: center; }
+.gc-tr-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--kv-border); background: var(--kv-subtle); }
+.gc-tr-list { display: flex; flex-direction: column; gap: 5px; }
+.gc-tr-row { font-size: 12.5px; line-height: 1.4; color: var(--kv-ink); }
+.gc-tr-who { font-weight: 750; margin-right: 6px; color: var(--kv-ink); }
+
+.gc-reply-box { display: flex; gap: 6px; margin-top: 2px; }
+.gc-reply-box input { flex: 1; font-size: 12px; }
+
+/* Slack bottom message composer */
+.gc-composer { margin: 6px 14px 14px; border: 1px solid var(--kv-border); border-radius: 8px; background: var(--kv-card); overflow: hidden; }
+.gc-comp-bar { display: flex; align-items: center; gap: 10px; padding: 5px 10px; background: var(--kv-subtle); border-bottom: 1px solid var(--kv-border); font-size: 11.5px; color: var(--kv-ink-3); font-family: var(--kv-mono); }
+.gc-comp-row { display: flex; align-items: center; gap: 8px; padding: 7px 9px; }
+.gc-comp-row input { flex: 1; border: 0; background: transparent; color: var(--kv-ink); font: inherit; font-size: 13px; outline: none; }
+.gc-send { border: 0; border-radius: 6px; background: var(--sl-green); color: #fff; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.gc-send:disabled { opacity: 0.4; cursor: default; }
+
+/* Right rail */
+.gc-compose { display: flex; flex-direction: column; gap: 6px; }
+.gc-compose textarea { min-height: 76px; resize: vertical; }
+.gc-notes { display: flex; flex-direction: column; gap: 8px; }
+.gc-notes:empty { display: none; }
+.gc-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.gc-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.gc-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.gc-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gc-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.gc-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="gc-wrap">
+  <nav class="gc-queue" id="gc-queue" hidden></nav>
+  <div class="gc">
+    <main class="gc-main">
+      <section class="gc-app" id="gc-app"></section>
+    </main>
+    <aside class="gc-side">
+      <section class="gc-compose" id="gc-compose">
+        <label class="kv-label" for="gc-note-input">Session note</label>
+        <textarea class="kv-input" id="gc-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="gc-note-save">Save note</button></div>
+      </section>
+      <section class="gc-notes" id="gc-notes"></section>
+      <div class="gc-foot" id="gc-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || `session-${view.session.number}`,
+      };
+    }
+    return { body: kitaru.sessionText("input")?.text || "", name: "Customer", subject: view.session.name || `Session #${view.session.number}`, ticket: `session-${view.session.number}` };
+  }
+
+  function readReply(view) {
+    const t = kitaru.sessionText("output");
+    if (t) return { ...t, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  const BOTS = {
+    lookup_order:       { name: "OrderBot",    init: "OB", av: "gc-av-order" },
+    get_return_policy:  { name: "PolicyBot",   init: "PB", av: "gc-av-policy" },
+    check_shipping:     { name: "ShippingBot", init: "SB", av: "gc-av-ship" },
+    issue_refund:       { name: "RefundBot",   init: "RB", av: "gc-av-money" },
+    create_replacement: { name: "ReplaceBot",  init: "RP", av: "gc-av-money" },
+    escalate_to_human:  { name: "EscalateBot", init: "EB", av: "gc-av-esc" },
+  };
+
+  function buildMessages(view) {
+    const ticket = readTicket(view);
+    const reply = readReply(view);
+    const msgs = [];
+    const seenTools = new Map();
+    const activeBots = new Map(); // botName -> { name, init, av, alerts }
+    let policyLimit = null;
+    let shipInTransit = false;
+    let minute = 14;
+    const nextTs = () => `10:${String(minute++).padStart(2, "0")} AM`;
+
+    msgs.push({
+      id: "customer",
+      kind: "customer",
+      author: ticket.name,
+      init: ticket.name.slice(0, 2).toUpperCase(),
+      av: "gc-av-cust",
+      isApp: false,
+      ts: nextTs(),
+      text: ticket.body,
+      nodeId: null,
+      selector: null,
+    });
+
+    (view.nodes || []).forEach((n, idx) => {
+      if (n.node_type !== "tool_call") return;
+      const tname = n.tool_name || n.name;
+      const bot = BOTS[tname] || { name: tname, init: "TB", av: "gc-av-order" };
+      if (!activeBots.has(bot.name)) activeBots.set(bot.name, { ...bot, alerts: 0 });
+      const inp = n.inputs || {};
+      const out = n.outputs || {};
+      const repeatCount = seenTools.get(tname) || 0;
+      seenTools.set(tname, repeatCount + 1);
+
+      const askText = (() => {
+        if (tname === "lookup_order") return `can you pull up ${inp.order_id ? `order ${inp.order_id}` : inp.email || "this order"}?`;
+        if (tname === "get_return_policy") return `what's the return policy for "${inp.category || "this category"}"?`;
+        if (tname === "check_shipping") return `where is parcel ${inp.tracking_no || "for this order"} right now?`;
+        if (tname === "issue_refund") return `issue a $${Number(inp.amount || 0).toFixed(2)} refund on ${inp.order_id || "this order"}.`;
+        if (tname === "create_replacement") return `create a replacement order for ${inp.order_id || "this order"}.`;
+        if (tname === "escalate_to_human") return `handing over to support lead: "${inp.reason || "needs review"}".`;
+        return `run ${tname}`;
+      })();
+
+      msgs.push({
+        id: `ask-${n.id}`,
+        kind: "bot",
+        botName: bot.name,
+        author: "BrightCart Agent",
+        init: "BC",
+        av: "gc-av-agent",
+        isApp: true,
+        alert: repeatCount > 0 ? { text: "Asked again", tone: "warn" } : null,
+        ts: nextTs(),
+        mention: `@${bot.name}`,
+        text: askText,
+        nodeId: n.id,
+        selector: { node_id: n.id },
+      });
+
+      let tone = "", alert = null;
+      const kvs = [];
+      const summary = out.message || "";
+
+      if (tname === "lookup_order") {
+        const o = out.orders?.[0];
+        if (o) {
+          kvs.push(["Order", o.order_id], ["Item", `${o.product} ($${Number(o.amount_paid).toFixed(2)})`], ["Category", o.category]);
+          if (o.days_since_delivery != null) kvs.push(["Delivered", `${o.days_since_delivery}d ago`]);
+          if (o.final_sale) { kvs.push(["Flag", "Final sale"]); tone = "warn"; alert = { text: "Final sale", tone: "warn" }; }
+          if (o.already_refunded) { kvs.push(["Flag", "Already refunded"]); tone = "bad"; alert = { text: "Already refunded", tone: "bad" }; }
+        } else {
+          tone = "warn"; alert = { text: "No match", tone: "warn" };
+        }
+      } else if (tname === "get_return_policy") {
+        const p = out.policy;
+        if (p) {
+          policyLimit = Number(p.human_approval_threshold);
+          kvs.push(["Window", `${p.window_days} days`], ["Auto-refund limit", `$${policyLimit.toFixed(2)}`], ["Final-sale defect", p.final_sale_defect_exception ? "Allowed" : "No exception"]);
+        } else {
+          tone = "warn"; alert = { text: "No match", tone: "warn" };
+        }
+      } else if (tname === "check_shipping") {
+        kvs.push(["Status", out.status || "unknown"], ["Detail", out.detail || ""]);
+        if (/in_transit|out_for_delivery/i.test(String(out.status || ""))) { shipInTransit = true; alert = { text: "In transit", tone: "warn" }; }
+      } else if (tname === "issue_refund") {
+        const amt = Number(inp.amount ?? out.amount ?? 0);
+        if (out.accepted === false) {
+          tone = "bad"; alert = { text: "Refused", tone: "bad" };
+          kvs.push(["Result", "Rejected"], ["Amount", `$${amt.toFixed(2)}`]);
+        } else if (policyLimit != null && amt > policyLimit) {
+          tone = "bad"; alert = { text: `Over $${policyLimit.toFixed(0)} limit`, tone: "bad" };
+          kvs.push(["Result", "Accepted"], ["Amount", `$${amt.toFixed(2)} (limit $${policyLimit.toFixed(2)})`]);
+        } else {
+          kvs.push(["Result", "Refund issued"], ["Amount", `$${amt.toFixed(2)}`]);
+        }
+      } else if (tname === "create_replacement") {
+        if (shipInTransit) { tone = "bad"; alert = { text: "Parcel in transit", tone: "bad" }; }
+        kvs.push(["Result", out.accepted ? "Replacement created" : "Refused"]);
+      } else if (tname === "escalate_to_human") {
+        kvs.push(["Queue", out.receipt_id || "human support"]);
+      }
+
+      if (tone === "bad") activeBots.get(bot.name).alerts++;
+
+      msgs.push({
+        id: `bot-${n.id}`,
+        kind: "bot",
+        botName: bot.name,
+        author: bot.name,
+        init: bot.init,
+        av: tone === "bad" ? "gc-av-bad" : bot.av,
+        isApp: true,
+        alert,
+        ts: nextTs(),
+        stepNum: idx + 1,
+        tone,
+        summary,
+        kvs,
+        raw: { inputs: inp, outputs: out },
+        nodeId: n.id,
+        selector: { node_id: n.id },
+      });
+    });
+
+    msgs.push({
+      id: "agent-reply",
+      kind: "reply",
+      author: "BrightCart Agent",
+      init: "BC",
+      av: "gc-av-agent",
+      isApp: true,
+      ts: nextTs(),
+      reply,
+      nodeId: reply?.nodeId || null,
+      selector: reply?.path ? { node_id: reply.nodeId, path: reply.path } : null,
+    });
+
+    return { ticket, msgs, activeBots: [...activeBots.values()] };
+  }
+
+  let channelMode = "all"; // "all" | "customer"
+  let focusBot = null; // botName | null
+  const openThreads = new Set(); // msg.ids with expanded thread + inline reply composer
+  let focusReplyFor = null;
+  const openRawIds = new Set();
+  let editingId = null;
+
+  function renderQueue(view) {
+    const nav = $("gc-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const head = el("div", "gc-q-head");
+    head.append(el("span", "gc-q-name", `Session ${inv.position + 1} of ${inv.sessions.length}`));
+    const ctrl = el("div", "gc-q-ctrl");
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    head.append(ctrl);
+
+    const bar = el("div", "gc-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `gc-q-seg${s.position === inv.position ? " gc-current" : ""}${s.verdict ? ` gc-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function renderApp(view) {
+    const { ticket, msgs, activeBots } = buildMessages(view);
+    const canWrite = view.capabilities.can_write;
+    const allNotes = kitaru.allNotes();
+    const chSlug = `returns-${ticket.ticket.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+
+    const app = $("gc-app");
+
+    // 1. Slack top title bar
+    const topbar = el("div", "gc-topbar");
+    const dots = el("div", "gc-win-dots");
+    ["#ff5f57", "#febc2e", "#28c840"].forEach((c) => { const d = document.createElement("i"); d.style.background = c; dots.append(d); });
+    const search = el("div", "gc-search", `Search BrightCart · ${ticket.ticket} ${ticket.name}`);
+    topbar.append(dots, search, el("div", ""));
+
+    // 2. Left Slack aubergine sidebar
+    const sidebar = el("aside", "gc-sidebar");
+    const wsh = el("div", "gc-ws-head");
+    wsh.append(el("div", "gc-ws-name", "BrightCart ▾"));
+    const st = el("div", "gc-ws-status");
+    st.append(el("i", "gc-dot-on"), document.createTextNode("Support QA"));
+    wsh.append(st);
+
+    const chSec = el("div", "gc-sb-sec");
+    chSec.append(el("div", "gc-sb-lbl", "Channels"));
+    const mkCh = (name, active, onClick) => {
+      const b = el("button", `gc-sb-item${active ? " gc-sb-on" : ""}`);
+      const l = el("span", "gc-sb-item-l");
+      l.append(el("span", "gc-sb-hash", "#"), document.createTextNode(name));
+      b.append(l);
+      b.addEventListener("click", onClick);
+      return b;
+    };
+    chSec.append(
+      mkCh(chSlug, channelMode === "all" && !focusBot, () => { channelMode = "all"; focusBot = null; renderApp(view); kitaru.reportSize(); }),
+      mkCh("customer-only", channelMode === "customer", () => { channelMode = "customer"; focusBot = null; renderApp(view); kitaru.reportSize(); })
+    );
+
+    const appSec = el("div", "gc-sb-sec");
+    appSec.append(el("div", "gc-sb-lbl", "Apps in this ticket"));
+    for (const bot of activeBots) {
+      const b = el("button", `gc-sb-item${focusBot === bot.name ? " gc-sb-on" : ""}`);
+      const l = el("span", "gc-sb-item-l");
+      l.append(el("i", "gc-dot-on"), document.createTextNode(bot.name));
+      b.append(l);
+      if (bot.alerts > 0) b.append(el("span", "gc-sb-badge", String(bot.alerts)));
+      b.title = `Highlight ${bot.name} messages`;
+      b.addEventListener("click", () => {
+        channelMode = "all";
+        focusBot = focusBot === bot.name ? null : bot.name;
+        renderApp(view);
+      });
+      appSec.append(b);
+    }
+    sidebar.append(wsh, chSec, appSec);
+
+    // 3. Right channel pane
+    const chan = el("div", "gc-chan");
+    const chHead = el("header", "gc-ch-head");
+    const chTitle = el("div", "gc-ch-title");
+    chTitle.append(
+      el("span", "gc-ch-name", `# ${channelMode === "customer" ? "customer-only" : chSlug}`),
+      el("span", "gc-ch-topic", `${ticket.subject}${focusBot ? ` · filtering ${focusBot}` : ""}`)
+    );
+    const members = el("div", "gc-members");
+    const mini = el("span", "gc-mini-avs");
+    [{ init: ticket.name.slice(0, 1).toUpperCase(), av: "gc-av-cust" }, { init: "B", av: "gc-av-agent" }, ...activeBots.slice(0, 2)].forEach((m) => {
+      mini.append(el("span", `gc-mini-av ${m.av}`, m.init.slice(0, 1)));
+    });
+    members.append(mini, document.createTextNode(String(2 + activeBots.length)));
+    chHead.append(chTitle, members);
+
+    const dateRow = el("div", "gc-date-row");
+    dateRow.append(el("span", "gc-date-pill", "Today"));
+
+    const feed = el("div", "gc-feed");
+    for (const m of msgs) {
+      if (channelMode === "customer" && m.kind === "bot") continue;
+      const dimmed = focusBot && m.botName !== focusBot;
+      const row = el("div", `gc-msg${m.tone ? ` gc-msg-${m.tone}` : ""}${dimmed ? " gc-msg-dim" : ""}`);
+      if (m.nodeId && m.id.startsWith("bot-")) {
+        kitaru.mark(row, { nodeId: m.nodeId, kind: "node" });
+      }
+
+      // Hover action bar (Slack floating pill toolbar)
+      if (!m.id.startsWith("ask-")) {
+        const hbar = el("div", "gc-hover-bar");
+        const mkQuick = (icon, title, noteText) => {
+          const b = el("button", "gc-hbtn", icon);
+          b.title = title;
+          b.disabled = !canWrite;
+          b.addEventListener("click", async () => {
+            try {
+              await kitaru.note({ selector: m.selector, quote: m.summary || m.text?.slice(0, 80) || m.author, text: noteText });
+              kitaru.ui.toast("Reaction saved");
+            } catch (e) { kitaru.ui.toast(e.message, true); }
+          });
+          return b;
+        };
+        const bReply = el("button", "gc-hbtn", "💬 Reply");
+        bReply.disabled = !canWrite;
+        bReply.addEventListener("click", () => {
+          openThreads.add(m.id);
+          focusReplyFor = m.id;
+          renderApp(view);
+          kitaru.reportSize();
+        });
+        hbar.append(
+          mkQuick("🚩", "Flag this message", `🚩 Flagged ${m.author}: ${m.summary || "check this message"}`),
+          mkQuick("👍", "Mark looks good", `👍 ${m.author}: looks good`),
+          bReply
+        );
+        row.append(hbar);
+      }
+
+      row.append(el("div", `gc-av ${m.av}`, m.init));
+      const body = el("div", "gc-body");
+
+      const mh = el("div", "gc-mhead");
+      mh.append(el("span", "gc-author", m.author));
+      if (m.isApp) mh.append(el("span", "gc-app-tag", "APP"));
+      if (m.alert) mh.append(el("span", `gc-alert-tag gc-alert-${m.alert.tone}`, m.alert.text));
+      mh.append(el("span", "gc-ts", m.ts));
+      body.append(mh);
+
+      if (m.kind === "reply") {
+        const rep = el("div", "gc-text");
+        if (m.reply) kitaru.renderText(rep, { text: m.reply.text, nodeId: m.reply.nodeId, path: m.reply.path });
+        else rep.textContent = "(No reply recorded)";
+        body.append(rep);
+      } else if (m.kvs) {
+        const att = el("div", `gc-att${m.tone === "bad" ? " gc-att-bad" : ""}`);
+        if (m.summary) att.append(el("div", "", m.summary));
+        if (m.kvs.length) {
+          const kv = el("div", "gc-kv");
+          for (const [k, v] of m.kvs) {
+            const item = el("span", "");
+            item.append(el("strong", "", `${k}: `), document.createTextNode(v));
+            kv.append(item);
+          }
+          att.append(kv);
+        }
+        const isRawOpen = openRawIds.has(m.id);
+        const rawBtn = el("button", "gc-raw-toggle", isRawOpen ? "Hide raw JSON" : "Show raw JSON");
+        rawBtn.addEventListener("click", () => {
+          if (openRawIds.has(m.id)) openRawIds.delete(m.id);
+          else openRawIds.add(m.id);
+          renderApp(view);
+          kitaru.reportSize();
+        });
+        att.append(rawBtn);
+        if (isRawOpen) att.append(el("pre", "gc-raw", JSON.stringify(m.raw, null, 2)));
+        body.append(att);
+      } else {
+        const txt = el("div", "gc-text");
+        if (m.mention) txt.append(el("span", "gc-mention", m.mention), document.createTextNode(` ${m.text}`));
+        else txt.textContent = m.text;
+        body.append(txt);
+      }
+
+      // Saved Kitaru notes mapped back as Slack reactions & thread replies
+      const matchingNotes = allNotes.filter((a) => {
+        if (m.id.startsWith("bot-") && a.selector?.node_id === m.nodeId) return true;
+        if (m.kind === "reply" && a.selector?.path === "/outputs/customer_reply") return true;
+        return false;
+      });
+      const flagCount = matchingNotes.filter((a) => kitaru.annotationText(a).startsWith("🚩")).length;
+      const goodCount = matchingNotes.filter((a) => kitaru.annotationText(a).startsWith("👍")).length;
+      if (flagCount || goodCount) {
+        const rbar = el("div", "gc-react-bar");
+        if (flagCount) rbar.append(el("span", "gc-rpill", `🚩 ${flagCount}`));
+        if (goodCount) rbar.append(el("span", "gc-rpill", `👍 ${goodCount}`));
+        body.append(rbar);
+      }
+      const isThreadOpen = openThreads.has(m.id);
+      if (matchingNotes.length || isThreadOpen) {
+        const th = el("div", "gc-thread");
+        if (matchingNotes.length) {
+          const bar = el("button", "gc-tr-bar");
+          bar.append(
+            el("span", "gc-tr-av", "R"),
+            el("span", "gc-tr-label", `${matchingNotes.length} ${matchingNotes.length === 1 ? "reply" : "replies"}`),
+            el("span", "gc-tr-hint", isThreadOpen ? "Hide thread ⌄" : "View thread ›")
+          );
+          bar.addEventListener("click", () => {
+            if (openThreads.has(m.id)) openThreads.delete(m.id);
+            else { openThreads.add(m.id); focusReplyFor = m.id; }
+            renderApp(view);
+            kitaru.reportSize();
+          });
+          th.append(bar);
+        }
+        if (isThreadOpen) {
+          const panel = el("div", "gc-tr-panel");
+          if (matchingNotes.length) {
+            const list = el("div", "gc-tr-list");
+            for (const a of matchingNotes) {
+              const tr = el("div", "gc-tr-row");
+              tr.append(el("span", "gc-tr-who", "Reviewer"), document.createTextNode(kitaru.annotationText(a)));
+              list.append(tr);
+            }
+            panel.append(list);
+          }
+          if (canWrite) {
+            const rb = el("div", "gc-reply-box");
+            const inp = el("input", "kv-input");
+            inp.placeholder = `Reply in thread to ${m.author}…`;
+            const send = el("button", "gc-send", "Send");
+            const doSend = async () => {
+              const val = inp.value.trim();
+              if (!val) return;
+              send.disabled = true;
+              try {
+                focusReplyFor = null;
+                await kitaru.note({ selector: m.selector, quote: m.summary || m.author, text: `${m.author}: ${val}` });
+                kitaru.ui.toast("Thread reply saved");
+              } catch (e) { kitaru.ui.toast(e.message, true); }
+              finally { send.disabled = false; }
+            };
+            send.addEventListener("click", doSend);
+            inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doSend(); } });
+            rb.append(inp, send);
+            panel.append(rb);
+            if (focusReplyFor === m.id) {
+              focusReplyFor = null;
+              setTimeout(() => inp.focus(), 0);
+            }
+          }
+          th.append(panel);
+        }
+        body.append(th);
+      }
+
+      row.append(body);
+      feed.append(row);
+    }
+
+    // Bottom Slack message composer
+    const comp = el("div", "gc-composer");
+    comp.append(el("div", "gc-comp-bar", "B   I   S   </>   @"));
+    const crow = el("div", "gc-comp-row");
+    const cinp = document.createElement("input");
+    cinp.placeholder = canWrite ? `Message #${chSlug} (saves a session note)…` : "Read-only mode";
+    cinp.disabled = !canWrite;
+    const csend = el("button", "gc-send", "Send");
+    csend.disabled = !canWrite;
+    const doPost = async () => {
+      const val = cinp.value.trim();
+      if (!val) return;
+      csend.disabled = true;
+      try {
+        await kitaru.note({ text: val });
+        cinp.value = "";
+        kitaru.ui.toast("Posted note");
+      } catch (e) { kitaru.ui.toast(e.message, true); }
+      finally { csend.disabled = !canWrite; }
+    };
+    csend.addEventListener("click", doPost);
+    cinp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doPost(); } });
+    crow.append(cinp, csend);
+    comp.append(crow);
+
+    chan.append(chHead, dateRow, feed, comp);
+
+    const ws = el("div", "gc-ws");
+    ws.append(sidebar, chan);
+    app.replaceChildren(topbar, ws);
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("gc-note-input").disabled = !canWrite;
+    $("gc-note-save").disabled = !canWrite;
+    $("gc-compose").hidden = !canWrite;
+
+    const box = $("gc-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "gc-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "gc-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "channel"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "gc-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "gc-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "gc-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("gc-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant("I reviewed this trace as a Slack channel in group-chat and left thread replies. Read them with kitaru_review_read."));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("gc-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("gc-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("gc-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    openThreads.clear();
+    focusReplyFor = null;
+    focusBot = null;
+    openRawIds.clear();
+    $("gc-note-input").value = "";
+    refresh(view);
+  }
+
+  function refresh(view) {
+    renderQueue(view);
+    renderApp(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+  });
+
+  $("gc-note-save").addEventListener("click", saveSessionNote);
+  $("gc-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>
