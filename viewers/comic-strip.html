@@ -13,12 +13,21 @@
 -->
 <style>
 .cs-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
-.cs-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 2px solid var(--kv-ink); }
+.cs-top { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 2px solid var(--kv-ink); }
+.cs-top-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .cs-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cs-head h1 { font-size: 16px; font-weight: 700; margin: 0; }
 .cs-meta { color: var(--kv-ink-3); font-size: 12.5px; }
 .cs-issue { display: inline-flex; align-items: center; gap: 8px; }
-.cs-issue-label { font: 11px/1.2 var(--kv-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--kv-ink-2); }
+.cs-issue-label { font: 11.5px/1.2 var(--kv-mono); color: var(--kv-ink-2); font-variant-numeric: tabular-nums; }
+.cs-q-bar { display: grid; gap: 4px; }
+.cs-q-seg { border: 0; padding: 4px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.cs-q-seg i { display: block; width: 100%; height: 4px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.cs-q-seg:hover i { transform: scaleY(1.5); }
+.cs-q-seg.cs-v-acceptable i { background: var(--kv-good); }
+.cs-q-seg.cs-v-uncertain i { background: var(--kv-warn); }
+.cs-q-seg.cs-v-problematic i { background: var(--kv-bad); }
+.cs-q-seg.cs-current i { height: 6px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
 
 .cs { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
 @media (max-width: 760px) { .cs { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
@@ -27,6 +36,7 @@
 
 .cs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; }
 .cs-panel { position: relative; display: flex; flex-direction: column; text-align: left; padding: 0; border: 2px solid var(--kv-ink); border-radius: 6px; background: var(--kv-card); color: var(--kv-ink); cursor: pointer; overflow: hidden; transition: transform 120ms ease, box-shadow 120ms ease; }
+.cs-panel[data-kv-noted]::after { display: none; }
 .cs-panel:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
 .cs-panel.cs-selected { border-color: var(--kv-brand); box-shadow: 0 0 0 2px var(--kv-brand-soft); }
 .cs-panel.cs-bad { border-color: var(--kv-bad); }
@@ -69,8 +79,11 @@
 <body>
 <div class="cs-wrap">
   <div class="cs-top">
-    <header class="cs-head"><h1 id="cs-title"></h1><div class="cs-meta" id="cs-meta"></div></header>
-    <nav class="cs-issue" id="cs-issue" hidden></nav>
+    <div class="cs-top-row">
+      <header class="cs-head"><h1 id="cs-title"></h1><div class="cs-meta" id="cs-meta"></div></header>
+      <nav class="cs-issue" id="cs-issue" hidden></nav>
+    </div>
+    <div class="cs-q-bar" id="cs-q-bar" hidden></div>
   </div>
   <div class="cs">
     <main class="cs-main">
@@ -285,16 +298,27 @@
 
   function renderIssueNav(view) {
     const nav = $("cs-issue");
+    const bar = $("cs-q-bar");
     const inv = view.investigation;
-    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    if (!inv) { nav.hidden = true; bar.hidden = true; nav.replaceChildren(); bar.replaceChildren(); return; }
     nav.hidden = false;
+    bar.hidden = false;
     const prev = el("button", "kv-btn", "‹ Prev");
     prev.disabled = inv.position === 0;
     prev.addEventListener("click", () => goBy(-1));
     const next = el("button", "kv-btn", "Next ›");
     next.disabled = inv.position >= inv.sessions.length - 1;
     next.addEventListener("click", () => goBy(1));
-    nav.replaceChildren(prev, el("span", "cs-issue-label", `Strip ${inv.position + 1} of ${inv.sessions.length}`), next);
+    nav.replaceChildren(prev, el("span", "cs-issue-label", `Session ${inv.position + 1} of ${inv.sessions.length}`), next);
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    bar.replaceChildren(...inv.sessions.map((s) => {
+      const seg = el("button", `cs-q-seg${s.position === inv.position ? " cs-current" : ""}${s.verdict ? ` cs-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.setAttribute("aria-label", `Session ${s.position + 1}`);
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      return seg;
+    }));
   }
 
   function renderStrip(view) {
