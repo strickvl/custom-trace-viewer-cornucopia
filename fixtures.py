@@ -913,7 +913,29 @@ def build_fixtures() -> dict[str, Any]:
         "status": "pending",
         "sessions": links,
     }
-    return {"sessions": sessions, "investigations": [investigation]}
+    first_failure_inv = {
+        "id": make_id("investigation", "first_failure"),
+        "name": "Find the first wrong step",
+        "description": "Twelve BrightCart runs with a `first_failure` question that feeds Kitaru's failure matrix.",
+        "status": "pending",
+        "sessions": [
+            {
+                "id": make_id("link", "first_failure", s["session"]["id"]),
+                "session_id": s["session"]["id"],
+                "position": i,
+                "verdict": None,
+                "questions": [
+                    {
+                        "key": "first_failure",
+                        "question": "Which step went wrong first, and why?",
+                        "highlights": [],
+                    }
+                ],
+            }
+            for i, s in enumerate(sessions)
+        ],
+    }
+    return {"sessions": sessions, "investigations": [investigation, first_failure_inv]}
 
 
 def main() -> None:

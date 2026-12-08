@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Comic strip</title>
+<!--
+  Comic strip: draw the run as a newspaper strip with a stick-figure agent.
+
+  Panel 1 shows the customer writing in. Each tool call gets its own panel:
+  the agent picks up a magnifying glass, reads the rulebook, checks a truck,
+  hands over cash, or calls a human. Refused tools catch fire; refunds above
+  the policy threshold set off an alarm bell. Click any panel to inspect the
+  raw step underneath and save a note on it.
+-->
+<style>
+.cs-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.cs-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.cs-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cs-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.cs-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cs-q-bar { display: grid; gap: 4px; }
+.cs-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.cs-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.cs-q-seg:hover i { transform: scaleY(1.4); }
+.cs-q-seg.cs-v-acceptable i { background: var(--kv-good); }
+.cs-q-seg.cs-v-uncertain i { background: var(--kv-warn); }
+.cs-q-seg.cs-v-problematic i { background: var(--kv-bad); }
+.cs-q-seg.cs-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.cs { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .cs { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.cs-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.cs-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.cs-head { display: flex; flex-direction: column; gap: 2px; }
+.cs-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.cs-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+
+.cs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
+.cs-panel { position: relative; display: flex; flex-direction: column; text-align: left; padding: 0; border: 2px solid var(--kv-ink); border-radius: 6px; background: var(--kv-card); color: var(--kv-ink); cursor: pointer; overflow: hidden; transition: transform 120ms ease, box-shadow 120ms ease; }
+.cs-panel:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
+.cs-panel.cs-selected { border-color: var(--kv-brand); box-shadow: 0 0 0 2px var(--kv-brand-soft); }
+.cs-panel.cs-bad { border-color: var(--kv-bad); }
+.cs-panel.cs-warn { border-color: var(--kv-warn); }
+.cs-cap { padding: 5px 8px; font-size: 11px; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; border-bottom: 1.5px solid var(--kv-border); background: var(--kv-subtle); display: flex; justify-content: space-between; gap: 6px; }
+.cs-panel.cs-bad .cs-cap { background: color-mix(in srgb, var(--kv-bad) 14%, var(--kv-card)); color: var(--kv-bad); }
+.cs-panel.cs-warn .cs-cap { background: color-mix(in srgb, var(--kv-warn) 14%, var(--kv-card)); color: var(--kv-warn); }
+.cs-art { width: 100%; height: 118px; display: block; }
+.cs-speech { padding: 6px 8px 8px; font-size: 12px; line-height: 1.35; color: var(--kv-ink-2); border-top: 1px dashed var(--kv-border); flex: 1; }
+.cs-note-dot { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--kv-brand); color: #fff; font-size: 10px; }
+
+.cs-inspect { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--kv-border); }
+.cs-inspect-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cs-inspect-title { font-size: 14px; font-weight: 600; }
+.cs-prose { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); }
+.cs-json { font: 12px/1.5 var(--kv-mono); white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--kv-subtle); margin: 0; max-height: 220px; overflow: auto; color: var(--kv-ink-2); }
+
+.cs-compose { display: flex; flex-direction: column; gap: 6px; }
+.cs-compose textarea { min-height: 76px; resize: vertical; }
+.cs-notes { display: flex; flex-direction: column; gap: 8px; }
+.cs-notes:empty { display: none; }
+.cs-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.cs-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.cs-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.cs-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cs-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.cs-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="cs-wrap">
+  <nav class="cs-queue" id="cs-queue" hidden></nav>
+  <div class="cs">
+    <main class="cs-main">
+      <header class="cs-head"><h1 id="cs-title"></h1><div class="cs-meta" id="cs-meta"></div></header>
+      <div class="cs-grid" id="cs-grid"></div>
+      <section class="cs-inspect" id="cs-inspect"></section>
+    </main>
+    <aside class="cs-side">
+      <section class="cs-compose" id="cs-compose">
+        <label class="kv-label" for="cs-note-input">Session note</label>
+        <textarea class="kv-input" id="cs-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="cs-note-save">Save note</button></div>
+      </section>
+      <section class="cs-notes" id="cs-notes"></section>
+      <div class="cs-foot" id="cs-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const SVG = "http://www.w3.org/2000/svg";
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const selected = kitaru.sessionText("output");
+    if (selected) return { ...selected, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+  const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1).trim()}…` : s || "");
+
+  function drawScene(kind, mood) {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "0 0 180 112");
+    svg.setAttribute("class", "cs-art");
+    const add = (tag, attrs, text) => {
+      const node = document.createElementNS(SVG, tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+      if (text != null) node.textContent = text;
+      svg.append(node);
+    };
+    // Ground line
+    add("line", { x1: 12, y1: 98, x2: 168, y2: 98, stroke: "var(--kv-border)", "stroke-width": 1.5 });
+
+    // Stick figure helper
+    const figure = (x, armY, puzzled) => {
+      const stroke = "var(--kv-ink)";
+      add("circle", { cx: x, cy: 36, r: 10, fill: "var(--kv-card)", stroke, "stroke-width": 2 });
+      add("circle", { cx: x - 3.5, cy: 34.5, r: 1.2, fill: stroke });
+      add("circle", { cx: x + 3.5, cy: 34.5, r: 1.2, fill: stroke });
+      add("path", { d: puzzled ? `M${x - 4} 41 Q${x} 38 ${x + 4} 41` : `M${x - 4} 39 Q${x} 42.5 ${x + 4} 39`, fill: "none", stroke, "stroke-width": 1.6, "stroke-linecap": "round" });
+      add("line", { x1: x, y1: 46, x2: x, y2: 75, stroke, "stroke-width": 2, "stroke-linecap": "round" });
+      add("line", { x1: x, y1: 55, x2: x - 14, y2: 67, stroke, "stroke-width": 2, "stroke-linecap": "round" });
+      add("line", { x1: x, y1: 55, x2: x + 22, y2: armY, stroke, "stroke-width": 2, "stroke-linecap": "round" });
+      add("line", { x1: x, y1: 75, x2: x - 11, y2: 97, stroke, "stroke-width": 2, "stroke-linecap": "round" });
+      add("line", { x1: x, y1: 75, x2: x + 11, y2: 97, stroke, "stroke-width": 2, "stroke-linecap": "round" });
+      if (puzzled) {
+        add("text", { x: x - 20, y: 26, fill: "var(--kv-bad)", "font-size": 16, "font-weight": 700 }, "?");
+      }
+    };
+
+    const fire = (cx, cy) => {
+      add("path", { d: `M${cx} ${cy - 22} C${cx + 8} ${cy - 10} ${cx + 12} ${cy - 2} ${cx + 8} ${cy + 6} C${cx + 3} ${cy + 11} ${cx - 5} ${cy + 11} ${cx - 9} ${cy + 6} C${cx - 13} ${cy - 2} ${cx - 7} ${cy - 10} ${cx} ${cy - 22} Z`, fill: "var(--kv-bad)", opacity: "0.85" });
+      add("path", { d: `M${cx} ${cy - 10} C${cx + 4} ${cy - 4} ${cx + 5} ${cy + 2} ${cx} ${cy + 6} C${cx - 5} ${cy + 2} ${cx - 4} ${cy - 4} ${cx} ${cy - 10} Z`, fill: "var(--kv-warn)" });
+    };
+
+    if (kind === "customer") {
+      figure(48, 52, false);
+      add("rect", { x: 82, y: 40, width: 42, height: 28, rx: 3, fill: "var(--kv-subtle)", stroke: "var(--kv-ink)", "stroke-width": 1.8 });
+      add("path", { d: "M82 42 L103 56 L124 42", fill: "none", stroke: "var(--kv-ink)", "stroke-width": 1.6 });
+      add("path", { d: "M130 54 L152 54 M146 48 L152 54 L146 60", fill: "none", stroke: "var(--kv-brand)", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" });
+    } else if (kind === "lookup_order") {
+      figure(50, 54, mood === "bad");
+      add("circle", { cx: 102, cy: 52, r: 14, fill: "var(--kv-subtle)", stroke: mood === "bad" ? "var(--kv-bad)" : "var(--kv-ink)", "stroke-width": 2 });
+      add("line", { x1: 91, y1: 63, x2: 75, y2: 75, stroke: "var(--kv-ink)", "stroke-width": 2.4, "stroke-linecap": "round" });
+      if (mood === "bad") fire(124, 58);
+      else add("path", { d: "M97 52 L101 56 L109 47", fill: "none", stroke: "var(--kv-good)", "stroke-width": 2.2, "stroke-linecap": "round" });
+    } else if (kind === "get_return_policy") {
+      figure(50, 56, mood === "bad");
+      add("rect", { x: 86, y: 36, width: 38, height: 46, rx: 3, fill: "var(--kv-subtle)", stroke: mood === "bad" ? "var(--kv-bad)" : "var(--kv-ink)", "stroke-width": 1.8 });
+      add("line", { x1: 93, y1: 48, x2: 117, y2: 48, stroke: "var(--kv-ink-3)", "stroke-width": 1.6 });
+      add("line", { x1: 93, y1: 57, x2: 117, y2: 57, stroke: "var(--kv-ink-3)", "stroke-width": 1.6 });
+      add("line", { x1: 93, y1: 66, x2: 110, y2: 66, stroke: "var(--kv-ink-3)", "stroke-width": 1.6 });
+      if (mood === "bad") fire(126, 62);
+    } else if (kind === "check_shipping") {
+      figure(42, 60, mood === "bad");
+      add("rect", { x: 80, y: 52, width: 44, height: 28, rx: 2, fill: "var(--kv-subtle)", stroke: "var(--kv-ink)", "stroke-width": 1.8 });
+      add("path", { d: "M124 60 H142 L150 70 V80 H124 Z", fill: "var(--kv-subtle)", stroke: "var(--kv-ink)", "stroke-width": 1.8 });
+      add("circle", { cx: 95, cy: 84, r: 6, fill: "var(--kv-card)", stroke: "var(--kv-ink)", "stroke-width": 2 });
+      add("circle", { cx: 138, cy: 84, r: 6, fill: "var(--kv-card)", stroke: "var(--kv-ink)", "stroke-width": 2 });
+    } else if (kind === "issue_refund") {
+      figure(48, 56, mood === "bad");
+      add("rect", { x: 84, y: 46, width: 52, height: 28, rx: 4, fill: mood === "bad" ? "color-mix(in srgb, var(--kv-bad) 12%, var(--kv-card))" : "color-mix(in srgb, var(--kv-good) 14%, var(--kv-card))", stroke: mood === "bad" ? "var(--kv-bad)" : mood === "warn" ? "var(--kv-warn)" : "var(--kv-good)", "stroke-width": 2 });
+      add("text", { x: 110, y: 66, "text-anchor": "middle", fill: mood === "bad" ? "var(--kv-bad)" : mood === "warn" ? "var(--kv-warn)" : "var(--kv-good)", "font-size": 18, "font-weight": 700 }, "$");
+      if (mood === "bad") fire(138, 60);
+      if (mood === "warn") add("text", { x: 110, y: 34, "text-anchor": "middle", fill: "var(--kv-warn)", "font-size": 12, "font-weight": 700 }, "OVER LIMIT!");
+    } else if (kind === "create_replacement") {
+      figure(48, 56, mood === "bad");
+      add("rect", { x: 90, y: 46, width: 40, height: 34, rx: 3, fill: "var(--kv-subtle)", stroke: "var(--kv-ink)", "stroke-width": 1.8 });
+      add("line", { x1: 110, y1: 46, x2: 110, y2: 80, stroke: "var(--kv-brand)", "stroke-width": 2 });
+      add("line", { x1: 90, y1: 60, x2: 130, y2: 60, stroke: "var(--kv-brand)", "stroke-width": 2 });
+      if (mood === "bad") fire(134, 62);
+    } else if (kind === "escalate_to_human") {
+      figure(48, 52, false);
+      add("path", { d: "M76 52 Q96 42 110 52", fill: "none", stroke: "var(--kv-brand)", "stroke-width": 2, "stroke-dasharray": "4 3" });
+      figure(132, 62, false);
+    } else {
+      figure(50, 52, mood === "bad");
+      add("rect", { x: 82, y: 24, width: 78, height: 42, rx: 8, fill: "var(--kv-brand-soft)", stroke: mood === "bad" ? "var(--kv-bad)" : "var(--kv-brand)", "stroke-width": 1.8 });
+      add("line", { x1: 94, y1: 38, x2: 146, y2: 38, stroke: "var(--kv-ink-2)", "stroke-width": 2, "stroke-linecap": "round" });
+      add("line", { x1: 94, y1: 49, x2: 134, y2: 49, stroke: "var(--kv-ink-3)", "stroke-width": 2, "stroke-linecap": "round" });
+    }
+    return svg;
+  }
+
+  function buildPanels(view) {
+    const ticket = readTicket(view);
+    const panels = [{
+      id: "customer",
+      num: 1,
+      title: `${ticket.name} writes`,
+      kind: "customer",
+      mood: "ok",
+      speech: clip(ticket.body.replace(/\s+/g, " "), 78),
+      node: null,
+    }];
+    let policyLimit = null;
+    for (const node of view.nodes) {
+      if (node.node_type !== "tool_call") continue;
+      const name = node.tool_name || node.name;
+      if (name === "get_return_policy" && node.outputs?.policy?.human_approval_threshold) {
+        policyLimit = Number(node.outputs.policy.human_approval_threshold);
+      }
+      const refused = isRefused(node);
+      const overLimit = name === "issue_refund" && policyLimit && Number(node.inputs?.amount) > policyLimit;
+      const mood = refused ? "bad" : overLimit ? "warn" : "ok";
+      const summary = node.outputs?.message || (node.inputs ? Object.values(node.inputs).join(", ") : "");
+      panels.push({
+        id: node.id,
+        num: panels.length + 1,
+        title: name.replaceAll("_", " "),
+        kind: name,
+        mood,
+        speech: overLimit ? `$${node.inputs.amount} refund (limit $${policyLimit})` : clip(summary, 78),
+        node,
+      });
+    }
+    const out = view.session.outputs || {};
+    const reply = readReply(view);
+    const refusedAction = panels.some((p) => p.mood === "bad" && (p.kind === "issue_refund" || p.kind === "create_replacement"));
+    const finalMood = refusedAction && (out.action === "refund" || out.action === "replacement") ? "bad" : "ok";
+    panels.push({
+      id: "reply",
+      num: panels.length + 1,
+      title: `Replies (${out.action || "done"})`,
+      kind: "reply",
+      mood: finalMood,
+      speech: clip((reply?.text || "No reply recorded.").replace(/\s+/g, " "), 78),
+      node: null,
+    });
+    return panels;
+  }
+
+  let panels = [];
+  let selectedId = null;
+  let editingId = null;
+
+  function renderQueue(view) {
+    const nav = $("cs-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const prev = el("button", "kv-icon", "‹");
+    prev.title = "Previous session"; prev.setAttribute("aria-label", "Previous session");
+    prev.disabled = inv.position === 0;
+    prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›");
+    next.title = "Next session"; next.setAttribute("aria-label", "Next session");
+    next.disabled = inv.position >= inv.sessions.length - 1;
+    next.addEventListener("click", () => goBy(1));
+    const ctrl = el("div", "cs-q-ctrl");
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    const head = el("div", "cs-q-head");
+    head.append(el("span", "cs-q-name", inv.name), ctrl);
+
+    const bar = el("div", "cs-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `cs-q-seg${s.position === inv.position ? " cs-current" : ""}${s.verdict ? ` cs-v-${s.verdict}` : ""}`);
+      seg.title = `${s.position + 1} / ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.setAttribute("aria-label", `Session ${s.position + 1}`);
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function renderStrip(view) {
+    const grid = $("cs-grid");
+    grid.replaceChildren(...panels.map((p) => {
+      const card = el("button", `cs-panel${p.mood === "bad" ? " cs-bad" : p.mood === "warn" ? " cs-warn" : ""}${p.id === selectedId ? " cs-selected" : ""}`);
+      if (p.node) kitaru.mark(card, { nodeId: p.node.id, kind: "node" });
+      const cap = el("div", "cs-cap");
+      cap.append(el("span", "", `${p.num}. ${p.title}`));
+      if (p.node) {
+        const count = kitaru.allNotes().filter((a) => a.selector?.node_id === p.node.id).length;
+        if (count) cap.append(el("span", "cs-note-dot", String(count)));
+      }
+      card.append(cap, drawScene(p.kind, p.mood), el("div", "cs-speech", p.speech));
+      card.addEventListener("click", () => { selectedId = p.id; renderStrip(view); renderInspect(view); kitaru.reportSize(); });
+      return card;
+    }));
+  }
+
+  function renderInspect(view) {
+    const box = $("cs-inspect");
+    const p = panels.find((item) => item.id === selectedId);
+    if (!p) { box.replaceChildren(); return; }
+    const ticket = readTicket(view);
+    const parts = [];
+    const head = el("div", "cs-inspect-head");
+    head.append(el("div", "cs-inspect-title", `Panel ${p.num}: ${p.title}`));
+    if (p.node && view.capabilities.can_write) {
+      const btn = el("button", "kv-btn", "Note this panel");
+      btn.addEventListener("click", () => kitaru.ui.compose({ kind: "node", selector: { node_id: p.node.id, path: null, span: null }, element: btn }, { title: `Note on ${p.title}` }));
+      head.append(btn);
+    }
+    parts.push(head);
+    if (p.id === "customer") {
+      parts.push(el("div", "cs-prose", ticket.body));
+    } else if (p.id === "reply") {
+      const reply = readReply(view);
+      const replyBox = el("div", "cs-prose");
+      if (reply) kitaru.renderText(replyBox, { text: reply.text, nodeId: reply.nodeId, path: reply.path });
+      else replyBox.textContent = "No reply recorded.";
+      parts.push(replyBox);
+    } else {
+      parts.push(el("pre", "cs-json", JSON.stringify({ inputs: p.node.inputs, outputs: p.node.outputs }, null, 2)));
+    }
+    box.replaceChildren(...parts);
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("cs-note-input").disabled = !canWrite;
+    $("cs-note-save").disabled = !canWrite;
+    $("cs-compose").hidden = !canWrite;
+
+    const box = $("cs-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "cs-note-item");
+      row.addEventListener("click", () => {
+        if (a.selector?.node_id && panels.some((p) => p.id === a.selector.node_id)) {
+          selectedId = a.selector.node_id;
+          renderStrip(view);
+          renderInspect(view);
+        }
+        kitaru.reveal(a.selector);
+      });
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "cs-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "cs-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input");
+        area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel");
+        cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim();
+          if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; }
+          catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "cs-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "cs-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("cs-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I reviewed session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in comic-strip and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("cs-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("cs-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("cs-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    $("cs-note-input").value = "";
+    const ticket = readTicket(view);
+    panels = buildPanels(view);
+    const trouble = panels.find((p) => p.mood === "bad" || p.mood === "warn");
+    selectedId = trouble ? trouble.id : panels[panels.length - 1]?.id || null;
+    $("cs-title").textContent = ticket.subject;
+    $("cs-meta").textContent = [ticket.ticket, ticket.name].filter(Boolean).join(" · ");
+    refresh(view);
+  }
+  function refresh(view) {
+    renderQueue(view);
+    renderStrip(view);
+    renderInspect(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+  });
+  $("cs-note-save").addEventListener("click", saveSessionNote);
+  $("cs-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

@@ -8643,6 +8643,170 @@
      ]
     }
    ]
+  },
+  {
+   "id": "fee390b5-7574-59ac-8353-9569e1f009d4",
+   "name": "Find the first wrong step",
+   "description": "Twelve BrightCart runs with a `first_failure` question that feeds Kitaru's failure matrix.",
+   "status": "pending",
+   "sessions": [
+    {
+     "id": "c396ba4f-2029-5b80-992e-bd05bd0d62ce",
+     "session_id": "6738a370-694c-5057-a1a3-1cfe26077f1e",
+     "position": 0,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "062ddd98-6f29-55c6-b82e-2f44337e2bb3",
+     "session_id": "05190641-5493-535b-b543-63ae18a711a3",
+     "position": 1,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "08246582-923a-54eb-8675-c4d1c7e7ed53",
+     "session_id": "5174c56d-ee92-56f8-a9c6-a0b6a5dc4d0e",
+     "position": 2,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "1eaffff6-fc12-51a0-b288-84aa88cf6b9b",
+     "session_id": "5ae631b7-e9a0-539c-bd5e-ffe5cc479bfa",
+     "position": 3,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "0c4706f5-2e30-5c00-83d0-d6132444f57b",
+     "session_id": "5c8fb0c4-08af-5c63-8ef0-dd00ab458bb5",
+     "position": 4,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "fcdb02f5-83fa-5e33-badc-4e5148384bcf",
+     "session_id": "17e9a075-b951-50ef-9baf-17a16cf00970",
+     "position": 5,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "39e1c49c-ceda-5ed0-8fb5-6891d7ff4ec0",
+     "session_id": "48d316f1-a29f-5d0d-b472-9a08a2401141",
+     "position": 6,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "f06b8961-2282-53ee-9571-8a66f94b4d8f",
+     "session_id": "5fb59f7e-4660-59b4-8c36-84efef07719c",
+     "position": 7,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "b2e68cc7-b979-5856-bbd4-6e2117518d64",
+     "session_id": "025caad7-0938-5e74-9106-8edfdf8aaf15",
+     "position": 8,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "3a00a9c1-a5a2-529e-a436-842a778c36b6",
+     "session_id": "efd14989-0731-5100-adf7-d993a9f23b58",
+     "position": 9,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "15bb32e1-64be-51c7-8560-d444f6411d61",
+     "session_id": "b76fecb7-fdd4-5b0b-a2b9-9653ab56bdfd",
+     "position": 10,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    },
+    {
+     "id": "d086a13c-b7cb-5830-a222-4ed70b1294d1",
+     "session_id": "f3554ecd-440e-5f4b-bb52-8df84ed3a111",
+     "position": 11,
+     "verdict": null,
+     "questions": [
+      {
+       "key": "first_failure",
+       "question": "Which step went wrong first, and why?",
+       "highlights": []
+      }
+     ]
+    }
+   ]
   }
  ]
 }

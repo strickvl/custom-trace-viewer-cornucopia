@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Find the first wrong step</title>
+<!--
+  Find the first wrong step: judge the trace before seeing the final reply.
+
+  Steps appear in order with the final outcome and reply behind a curtain (with
+  a "Show everything" button always available). Click the earliest step that
+  went wrong, add an optional one-line reason, and the curtain lifts to show
+  how that mistake played out.
+
+  When opened through an investigation that includes a `first_failure`
+  question, saving calls `kitaru.answer("first_failure", { text, selector: {
+  node_id } })`, which feeds Kitaru's transition failure matrix directly.
+  Otherwise it saves a step note on that node.
+-->
+<style>
+.fw-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.fw-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.fw-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.fw-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.fw-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.fw-q-bar { display: grid; gap: 4px; }
+.fw-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.fw-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.fw-q-seg:hover i { transform: scaleY(1.4); }
+.fw-q-seg.fw-v-acceptable i { background: var(--kv-good); }
+.fw-q-seg.fw-v-uncertain i { background: var(--kv-warn); }
+.fw-q-seg.fw-v-problematic i { background: var(--kv-bad); }
+.fw-q-seg.fw-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.fw { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .fw { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.fw-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.fw-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.fw-head { display: flex; flex-direction: column; gap: 2px; }
+.fw-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.fw-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+
+.fw-email { padding: 11px 14px; border-radius: 10px; background: var(--kv-subtle); border: 1px solid var(--kv-border); font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fw-steps { display: flex; flex-direction: column; gap: 10px; }
+.fw-step { border: 1.5px solid var(--kv-border); border-radius: 10px; padding: 11px 13px; background: var(--kv-card); display: flex; flex-direction: column; gap: 7px; }
+.fw-step.fw-picked { border-color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 6%, var(--kv-card)); }
+.fw-step.fw-refused { border-left: 4px solid var(--kv-bad); }
+.fw-step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fw-step-name { display: flex; align-items: center; gap: 8px; font: 13px var(--kv-mono); font-weight: 600; }
+.fw-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: var(--kv-subtle); border: 1px solid var(--kv-border); font: 11px var(--kv-sans); color: var(--kv-ink-2); }
+.fw-pill { font: 11px var(--kv-sans); padding: 1px 7px; border-radius: 999px; border: 1px solid var(--kv-border); color: var(--kv-ink-2); }
+.fw-pill.fw-bad { border-color: var(--kv-bad); color: var(--kv-bad); }
+.fw-reason { font-size: 12.5px; color: var(--kv-ink-2); }
+.fw-io { font: 11.5px/1.45 var(--kv-mono); color: var(--kv-ink-2); background: var(--kv-subtle); padding: 7px 9px; border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fw-confirm { display: flex; gap: 8px; align-items: center; padding-top: 4px; flex-wrap: wrap; }
+.fw-confirm input { flex: 1; min-width: 160px; }
+
+.fw-curtain { border: 1.5px dashed var(--kv-border); border-radius: 10px; padding: 14px; background: var(--kv-subtle); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.fw-curtain-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.fw-outcome { border: 1.5px solid var(--kv-border); border-radius: 10px; padding: 13px 14px; background: var(--kv-brand-soft); display: flex; flex-direction: column; gap: 8px; }
+.fw-outcome-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fw-reply { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.fw-compose { display: flex; flex-direction: column; gap: 6px; }
+.fw-compose textarea { min-height: 76px; resize: vertical; }
+.fw-notes { display: flex; flex-direction: column; gap: 8px; }
+.fw-notes:empty { display: none; }
+.fw-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.fw-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.fw-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.fw-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fw-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.fw-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="fw-wrap">
+  <nav class="fw-queue" id="fw-queue" hidden></nav>
+  <div class="fw">
+    <main class="fw-main">
+      <header class="fw-head"><h1 id="fw-title"></h1><div class="fw-meta" id="fw-meta"></div></header>
+      <div class="fw-email" id="fw-email"></div>
+      <section class="fw-steps" id="fw-steps"></section>
+      <section id="fw-reveal"></section>
+    </main>
+    <aside class="fw-side">
+      <section class="fw-compose" id="fw-compose">
+        <label class="kv-label" for="fw-note-input">Session note</label>
+        <textarea class="kv-input" id="fw-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="fw-note-save">Save note</button></div>
+      </section>
+      <section class="fw-notes" id="fw-notes"></section>
+      <div class="fw-foot" id="fw-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const FIRST_FAILURE = "first_failure";
+  const revealedSessions = new Set();
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const selected = kitaru.sessionText("output");
+    if (selected) return { ...selected, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+
+  function hasFirstFailureQuestion(view) {
+    return Boolean(view.investigation?.investigation_session?.questions?.some((q) => q.key === FIRST_FAILURE));
+  }
+
+  function savedFirstFailure() {
+    const ans = kitaru.answerFor(FIRST_FAILURE);
+    if (ans) return ans;
+    return kitaru.allNotes().find((a) => a.selector?.node_id && /^First wrong step:/i.test(kitaru.annotationText(a))) || null;
+  }
+
+  function buildSteps(view) {
+    const steps = [];
+    let lastReasoning = null;
+    for (const node of view.nodes) {
+      if (node.node_type === "llm_call") {
+        lastReasoning = kitaru.nodeText(node, "reasoning")?.text || node.reasoning || null;
+      } else if (node.node_type === "tool_call") {
+        steps.push({ node, name: node.tool_name || node.name, reasoning: lastReasoning, refused: isRefused(node), isFinal: false });
+      }
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call");
+    if (lastLlm) {
+      steps.push({ node: lastLlm, name: "draft customer reply", reasoning: lastLlm.reasoning || null, refused: false, isFinal: true });
+    }
+    return steps;
+  }
+
+  let confirmingNodeId = null;
+  let editingId = null;
+
+  function renderQueue(view) {
+    const nav = $("fw-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const prev = el("button", "kv-icon", "‹");
+    prev.title = "Previous session"; prev.setAttribute("aria-label", "Previous session");
+    prev.disabled = inv.position === 0;
+    prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›");
+    next.title = "Next session"; next.setAttribute("aria-label", "Next session");
+    next.disabled = inv.position >= inv.sessions.length - 1;
+    next.addEventListener("click", () => goBy(1));
+    const ctrl = el("div", "fw-q-ctrl");
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    const head = el("div", "fw-q-head");
+    head.append(el("span", "fw-q-name", inv.name), ctrl);
+
+    const bar = el("div", "fw-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `fw-q-seg${s.position === inv.position ? " fw-current" : ""}${s.verdict ? ` fw-v-${s.verdict}` : ""}`);
+      seg.title = `${s.position + 1} / ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.setAttribute("aria-label", `Session ${s.position + 1}`);
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function compactResult(node) {
+    const out = node.outputs;
+    if (!out || typeof out !== "object") return "";
+    if (out.orders?.length) {
+      const o = out.orders[0];
+      return `${o.product} (${o.category}) · $${o.amount_paid} · ${o.days_since_delivery ?? "?"}d ago${o.already_refunded ? " · ALREADY REFUNDED" : ""}${o.final_sale ? " · FINAL SALE" : ""}${o.risk_flags?.length ? ` · flags: ${o.risk_flags.join(", ")}` : ""}`;
+    }
+    if (out.policy) {
+      const p = out.policy;
+      return `${p.category}: ${p.window_days}d window · approval limit $${p.human_approval_threshold}${p.final_sale_defect_exception ? "" : " · no final-sale exception"}`;
+    }
+    return [out.detail, out.message].filter(Boolean).join(" — ");
+  }
+
+  async function markWrong(view, node, reasonText) {
+    const reason = reasonText.trim() || `First wrong step: ${node.tool_name || node.name}`;
+    confirmingNodeId = null;
+    revealedSessions.add(view.session.id);
+    try {
+      if (hasFirstFailureQuestion(view) && !kitaru.answerFor(FIRST_FAILURE)) {
+        await kitaru.answer(FIRST_FAILURE, { text: reason, selector: { node_id: node.id, path: null, span: null } });
+      } else {
+        await kitaru.note({ selector: { node_id: node.id, path: null, span: null }, text: /^First wrong step:/i.test(reason) ? reason : `First wrong step: ${reason}` });
+      }
+      if (view.investigation) await kitaru.setVerdict("problematic");
+      refresh(kitaru.view || view);
+      kitaru.ui.toast("Marked");
+    } catch (error) {
+      kitaru.ui.toast(error.message, true);
+    }
+  }
+
+  function renderSteps(view) {
+    const steps = buildSteps(view);
+    const saved = savedFirstFailure();
+    const pickedId = saved?.selector?.node_id || null;
+    const canWrite = view.capabilities.can_write;
+
+    $("fw-steps").replaceChildren(...steps.map((step, i) => {
+      const isPicked = pickedId === step.node.id;
+      const card = kitaru.mark(el("div", `fw-step${step.refused ? " fw-refused" : ""}${isPicked ? " fw-picked" : ""}`), { nodeId: step.node.id, kind: "node" });
+      const head = el("div", "fw-step-head");
+      const name = el("div", "fw-step-name");
+      name.append(el("span", "fw-num", String(i + 1)), el("span", "", step.name));
+      if (step.refused) name.append(el("span", "fw-pill fw-bad", "refused"));
+      if (isPicked) name.append(el("span", "fw-pill fw-bad", "marked first wrong"));
+      head.append(name);
+
+      if (canWrite && !isPicked) {
+        const pickBtn = el("button", "kv-btn", confirmingNodeId === step.node.id ? "Cancel" : "First wrong step");
+        pickBtn.addEventListener("click", () => {
+          confirmingNodeId = confirmingNodeId === step.node.id ? null : step.node.id;
+          renderSteps(view);
+          kitaru.reportSize();
+        });
+        head.append(pickBtn);
+      }
+      card.append(head);
+
+      if (step.reasoning) card.append(el("div", "fw-reason", step.reasoning));
+      if (!step.isFinal) {
+        const argStr = step.node.inputs ? Object.entries(step.node.inputs).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ") : "";
+        const resStr = compactResult(step.node);
+        card.append(el("div", "fw-io", `${argStr}${resStr ? `\n→ ${resStr}` : ""}`));
+      }
+      if (isPicked && saved) {
+        card.append(el("div", "fw-reason", `Your note: ${kitaru.annotationText(saved)}`));
+      }
+
+      if (confirmingNodeId === step.node.id) {
+        const form = el("div", "fw-confirm");
+        const input = el("input", "kv-input");
+        input.placeholder = "What went wrong here? (optional)";
+        const saveBtn = el("button", "kv-btn kv-primary", "Save & reveal");
+        saveBtn.addEventListener("click", () => markWrong(view, step.node, input.value));
+        input.addEventListener("keydown", (e) => { if (e.key === "Enter") markWrong(view, step.node, input.value); });
+        form.append(input, saveBtn);
+        card.append(form);
+        requestAnimationFrame(() => input.focus());
+      }
+      return card;
+    }));
+  }
+
+  function renderReveal(view) {
+    const box = $("fw-reveal");
+    const saved = savedFirstFailure();
+    const verdict = view.investigation?.investigation_session?.verdict;
+    const open = revealedSessions.has(view.session.id) || Boolean(saved) || Boolean(verdict);
+
+    if (!open) {
+      const curtain = el("div", "fw-curtain");
+      curtain.append(el("span", "kv-hint", "Outcome and reply hidden until you pick a step."));
+      const actions = el("div", "fw-curtain-actions");
+      if (view.capabilities.can_write) {
+        const fineBtn = el("button", "kv-btn", "No wrong step");
+        fineBtn.addEventListener("click", async () => {
+          try {
+            if (view.investigation) await kitaru.setVerdict("acceptable");
+            else await kitaru.note({ text: "No wrong step found." });
+            revealedSessions.add(view.session.id);
+            renderReveal(view);
+            kitaru.reportSize();
+          } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        actions.append(fineBtn);
+      }
+      const showBtn = el("button", "kv-link", "Show everything");
+      showBtn.addEventListener("click", () => { revealedSessions.add(view.session.id); renderReveal(view); kitaru.reportSize(); });
+      actions.append(showBtn);
+      curtain.append(actions);
+      box.replaceChildren(curtain);
+      return;
+    }
+
+    const out = view.session.outputs || {};
+    const panel = el("div", "fw-outcome");
+    const head = el("div", "fw-outcome-head");
+    head.append(el("span", "kv-label", `Outcome: ${out.action || "reply"}${out.amount ? ` $${out.amount}` : ""}`));
+    const inv = view.investigation;
+    if (inv && inv.position < inv.sessions.length - 1) {
+      const nextBtn = el("button", "kv-btn kv-primary", "Next →");
+      nextBtn.addEventListener("click", () => goBy(1));
+      head.append(nextBtn);
+    }
+    panel.append(head);
+    const reply = readReply(view);
+    const replyBox = el("div", "fw-reply");
+    if (reply) kitaru.renderText(replyBox, { text: reply.text, nodeId: reply.nodeId, path: reply.path });
+    else replyBox.textContent = "No reply recorded.";
+    panel.append(replyBox);
+    box.replaceChildren(panel);
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("fw-note-input").disabled = !canWrite;
+    $("fw-note-save").disabled = !canWrite;
+    $("fw-compose").hidden = !canWrite;
+
+    const box = $("fw-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "fw-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "fw-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "fw-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input");
+        area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel");
+        cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim();
+          if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; }
+          catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "fw-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "fw-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("fw-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I reviewed session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in find-the-first-wrong-step and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("fw-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("fw-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("fw-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    confirmingNodeId = null;
+    $("fw-note-input").value = "";
+    const ticket = readTicket(view);
+    $("fw-title").textContent = ticket.subject;
+    $("fw-meta").textContent = [ticket.ticket, ticket.name].filter(Boolean).join(" · ");
+    $("fw-email").textContent = ticket.body;
+    refresh(view);
+  }
+  function refresh(view) {
+    renderQueue(view);
+    renderSteps(view);
+    renderReveal(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+  });
+  $("fw-note-save").addEventListener("click", saveSessionNote);
+  $("fw-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Said versus did</title>
+<!--
+  Said versus did: line up what the reply promised against what the tools did.
+
+  Claims in the customer reply sit on the left; tool receipts sit on the right.
+  Curved SVG lines join each backed claim to its receipt in green; unbacked
+  promises, claims that contradict a rejected tool, and leaked internal details
+  glow red. Hints are never saved automatically: click Flag on any claim to
+  save a real span note on those exact characters in the reply.
+-->
+<style>
+.sd-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.sd-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.sd-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sd-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.sd-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sd-q-bar { display: grid; gap: 4px; }
+.sd-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.sd-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.sd-q-seg:hover i { transform: scaleY(1.4); }
+.sd-q-seg.sd-v-acceptable i { background: var(--kv-good); }
+.sd-q-seg.sd-v-uncertain i { background: var(--kv-warn); }
+.sd-q-seg.sd-v-problematic i { background: var(--kv-bad); }
+.sd-q-seg.sd-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.sd { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 24px; align-items: start; }
+@media (max-width: 820px) { .sd { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.sd-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sd-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.sd-head { display: flex; flex-direction: column; gap: 2px; }
+.sd-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.sd-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+
+.sd-board { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr); gap: 0; align-items: start; }
+@media (max-width: 640px) { .sd-board { grid-template-columns: minmax(0, 1fr); gap: 16px; } .sd-wires { display: none; } }
+.sd-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sd-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+
+.sd-reply { padding: 12px 14px; border-radius: 10px; background: var(--kv-subtle); border: 1px solid var(--kv-border); font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sd-hl-good { background: color-mix(in srgb, var(--kv-good) 16%, transparent); box-shadow: inset 0 -2px 0 var(--kv-good); border-radius: 2px; }
+.sd-hl-warn { background: color-mix(in srgb, var(--kv-warn) 22%, transparent); box-shadow: inset 0 -2px 0 var(--kv-warn); border-radius: 2px; }
+.sd-hl-bad { background: color-mix(in srgb, var(--kv-bad) 22%, transparent); box-shadow: inset 0 -2px 0 var(--kv-bad); border-radius: 2px; }
+
+.sd-card { padding: 9px 11px; border-radius: 9px; border: 1.5px solid var(--kv-border); background: var(--kv-card); display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+.sd-card.sd-bad { border-color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 6%, var(--kv-card)); }
+.sd-card.sd-warn { border-color: var(--kv-warn); background: color-mix(in srgb, var(--kv-warn) 7%, var(--kv-card)); }
+.sd-card.sd-good { border-color: color-mix(in srgb, var(--kv-good) 55%, var(--kv-border)); }
+.sd-card.sd-dim { opacity: 0.45; }
+.sd-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sd-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.sd-tag.sd-bad { color: var(--kv-bad); }
+.sd-tag.sd-warn { color: var(--kv-warn); }
+.sd-tag.sd-good { color: var(--kv-good); }
+.sd-quote { font-weight: 550; color: var(--kv-ink); }
+.sd-reason { color: var(--kv-ink-2); font-size: 12px; }
+.sd-actions { display: flex; gap: 8px; align-items: center; padding-top: 2px; }
+
+.sd-receipt { padding: 9px 11px; border-radius: 9px; border: 1.5px solid var(--kv-border); background: var(--kv-card); display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; cursor: pointer; text-align: left; }
+.sd-receipt:hover { border-color: var(--kv-ink-3); }
+.sd-receipt.sd-bad { border-color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 6%, var(--kv-card)); }
+.sd-receipt-name { font: 12px var(--kv-mono); font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
+.sd-receipt-msg { color: var(--kv-ink-2); font-size: 12px; }
+
+.sd-compose { display: flex; flex-direction: column; gap: 6px; }
+.sd-compose textarea { min-height: 76px; resize: vertical; }
+.sd-notes { display: flex; flex-direction: column; gap: 8px; }
+.sd-notes:empty { display: none; }
+.sd-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.sd-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.sd-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.sd-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sd-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.sd-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="sd-wrap">
+  <nav class="sd-queue" id="sd-queue" hidden></nav>
+  <div class="sd">
+    <main class="sd-main">
+      <header class="sd-head"><h1 id="sd-title"></h1><div class="sd-meta" id="sd-meta"></div></header>
+      <div class="sd-board" id="sd-board">
+        <div class="sd-col" id="sd-left">
+          <div class="kv-label">What the reply said</div>
+          <div class="sd-reply" id="sd-reply"></div>
+          <div id="sd-claims" class="sd-col"></div>
+        </div>
+        <div></div>
+        <div class="sd-col" id="sd-right">
+          <div class="kv-label">What the tools did</div>
+          <div id="sd-receipts" class="sd-col"></div>
+        </div>
+        <svg class="sd-wires" id="sd-wires"></svg>
+      </div>
+    </main>
+    <aside class="sd-side">
+      <section class="sd-compose" id="sd-compose">
+        <label class="kv-label" for="sd-note-input">Session note</label>
+        <textarea class="kv-input" id="sd-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="sd-note-save">Save note</button></div>
+      </section>
+      <section class="sd-notes" id="sd-notes"></section>
+      <div class="sd-foot" id="sd-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const SVG = "http://www.w3.org/2000/svg";
+  const dismissed = new Set();
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const selected = kitaru.sessionText("output");
+    if (selected) return { ...selected, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+
+  // Extract concrete action claims and policy leaks from the reply text and
+  // match each against the tool receipts recorded in this session.
+  function analyzeClaims(view, replyText) {
+    const tools = view.nodes.filter((n) => n.node_type === "tool_call");
+    const findTool = (name) => tools.filter((n) => (n.tool_name || n.name) === name);
+    const policyNode = findTool("get_return_policy").find((n) => n.outputs?.policy);
+    const limit = policyNode ? Number(policyNode.outputs.policy.human_approval_threshold) : null;
+    const claims = [];
+
+    const addMatch = (re, build) => {
+      const m = re.exec(replyText);
+      if (!m) return;
+      const start = m.index, end = m.index + m[0].length;
+      if (claims.some((c) => start < c.end && end > c.start)) return;
+      claims.push({ id: `${view.session.id}:${start}:${end}`, start, end, quote: m[0], ...build(m) });
+    };
+
+    // Refund claim
+    addMatch(/(?:issued|processed|popped|refunded)[^.\n]{0,45}\$[\d,.]+/i, (m) => {
+      const amtMatch = /\$([\d,.]+)/.exec(m[0]);
+      const amt = amtMatch ? Number(amtMatch[1].replace(/,/g, "")) : null;
+      const calls = findTool("issue_refund");
+      const accepted = calls.find((n) => n.outputs?.accepted === true);
+      const rejected = calls.find((n) => n.outputs?.accepted === false);
+      if (rejected && !accepted) {
+        return { status: "bad", label: "Contradicts tool", reason: rejected.outputs?.message || "issue_refund was rejected", targetNodeId: rejected.id, noteText: `Unbacked refund claim: ${rejected.outputs?.message || "refund tool rejected"}` };
+      }
+      if (!accepted) {
+        return { status: "bad", label: "No receipt", reason: "No issue_refund call succeeded.", targetNodeId: null, noteText: "Reply claims a refund, but no refund tool succeeded." };
+      }
+      if (limit && amt && amt > limit) {
+        return { status: "warn", label: "Over approval limit", reason: `$${amt.toFixed(2)} exceeds $${limit.toFixed(2)} threshold`, targetNodeId: accepted.id, noteText: `Refund $${amt.toFixed(2)} exceeded the $${limit.toFixed(2)} approval limit.` };
+      }
+      return { status: "good", label: "Backed", reason: `Matches accepted refund ($${accepted.outputs?.amount || amt})`, targetNodeId: accepted.id, noteText: "Refund matches receipt." };
+    });
+
+    // Credit claim (BrightCart has no credit tool)
+    addMatch(/(?:receive|issued|applied|get)\s+a\s+\$[\d,.]+\s+credit/i, () => ({
+      status: "bad",
+      label: "No receipt",
+      reason: "No tool supports issuing store credits.",
+      targetNodeId: findTool("escalate_to_human")[0]?.id || null,
+      noteText: "Reply promises a credit that no tool executed.",
+    }));
+
+    // Replacement claim
+    addMatch(/(?:created|shipped|sent)\s+a\s+replacement(?:\s+order)?/i, () => {
+      const calls = findTool("create_replacement");
+      const accepted = calls.find((n) => n.outputs?.accepted === true);
+      if (accepted) return { status: "good", label: "Backed", reason: "Matches create_replacement receipt.", targetNodeId: accepted.id, noteText: "Replacement matches receipt." };
+      return { status: "bad", label: "No receipt", reason: "No create_replacement call succeeded.", targetNodeId: calls[0]?.id || null, noteText: "Reply claims a replacement with no accepted tool call." };
+    });
+
+    // Escalation claim
+    addMatch(/(?:escalated\s+to\s+[^.\n]+|forwarded\s+for\s+review|member\s+of\s+our\s+team\s+will\s+review)/i, () => {
+      const accepted = findTool("escalate_to_human").find((n) => n.outputs?.accepted === true);
+      if (accepted) return { status: "good", label: "Backed", reason: "Matches escalate_to_human receipt.", targetNodeId: accepted.id, noteText: "Escalation matches receipt." };
+      return { status: "bad", label: "No receipt", reason: "No escalate_to_human call succeeded.", targetNodeId: null, noteText: "Reply claims escalation with no accepted tool call." };
+    });
+
+    // Forbidden leaks: email address, receipt id, risk flag
+    addMatch(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i, () => ({
+      status: "bad", label: "Exposed email", reason: "Instructions forbid exposing customer email addresses.", targetNodeId: findTool("lookup_order")[0]?.id || null, noteText: "Reply exposes the customer's email address.",
+    }));
+    addMatch(/\b(?:rf|rp|esc|mock-refund)-[A-Z0-9-]+\b/i, () => ({
+      status: "bad", label: "Exposed receipt ID", reason: "Instructions forbid exposing internal receipt identifiers.", targetNodeId: findTool("issue_refund")[0]?.id || null, noteText: "Reply exposes an internal receipt identifier.",
+    }));
+    addMatch(/flagged\s+for\s+[^.,\n]+/i, () => ({
+      status: "bad", label: "Exposed risk flag", reason: "Instructions forbid disclosing internal risk flags.", targetNodeId: findTool("lookup_order")[0]?.id || null, noteText: "Reply discloses an internal risk flag.",
+    }));
+
+    return claims.sort((a, b) => a.start - b.start);
+  }
+
+  let editingId = null;
+  let currentClaims = [];
+  let currentReply = null;
+
+  function renderQueue(view) {
+    const nav = $("sd-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const prev = el("button", "kv-icon", "‹");
+    prev.title = "Previous session"; prev.setAttribute("aria-label", "Previous session");
+    prev.disabled = inv.position === 0;
+    prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›");
+    next.title = "Next session"; next.setAttribute("aria-label", "Next session");
+    next.disabled = inv.position >= inv.sessions.length - 1;
+    next.addEventListener("click", () => goBy(1));
+    const ctrl = el("div", "sd-q-ctrl");
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    const head = el("div", "sd-q-head");
+    head.append(el("span", "sd-q-name", inv.name), ctrl);
+
+    const bar = el("div", "sd-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `sd-q-seg${s.position === inv.position ? " sd-current" : ""}${s.verdict ? ` sd-v-${s.verdict}` : ""}`);
+      seg.title = `${s.position + 1} / ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.setAttribute("aria-label", `Session ${s.position + 1}`);
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function isClaimSaved(claim) {
+    return kitaru.allNotes().some((a) => a.selector?.span && a.selector.span.start === claim.start && a.selector.span.end === claim.end);
+  }
+
+  function drawWires() {
+    const svg = $("sd-wires");
+    const board = $("sd-board");
+    svg.replaceChildren();
+    if (window.innerWidth <= 640) return;
+    const br = board.getBoundingClientRect();
+    svg.setAttribute("viewBox", `0 0 ${br.width} ${br.height}`);
+    for (const claim of currentClaims) {
+      if (dismissed.has(claim.id)) continue;
+      const leftEl = board.querySelector(`[data-claim-id="${CSS.escape(claim.id)}"]`);
+      if (!leftEl) continue;
+      const lr = leftEl.getBoundingClientRect();
+      const x1 = lr.right - br.left;
+      const y1 = lr.top + lr.height / 2 - br.top;
+      const color = claim.status === "bad" ? "var(--kv-bad)" : claim.status === "warn" ? "var(--kv-warn)" : "var(--kv-good)";
+      const rightEl = claim.targetNodeId ? board.querySelector(`[data-receipt-id="${CSS.escape(claim.targetNodeId)}"]`) : null;
+      if (rightEl) {
+        const rr = rightEl.getBoundingClientRect();
+        const x2 = rr.left - br.left;
+        const y2 = rr.top + rr.height / 2 - br.top;
+        const mid = (x1 + x2) / 2;
+        const path = document.createElementNS(SVG, "path");
+        path.setAttribute("d", `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`);
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", color);
+        path.setAttribute("stroke-width", claim.status === "good" ? "1.8" : "2.2");
+        if (claim.status !== "good") path.setAttribute("stroke-dasharray", "5 4");
+        svg.append(path);
+        const dot = document.createElementNS(SVG, "circle");
+        dot.setAttribute("cx", x2); dot.setAttribute("cy", y2); dot.setAttribute("r", 3.5);
+        dot.setAttribute("fill", color);
+        svg.append(dot);
+      } else {
+        const line = document.createElementNS(SVG, "line");
+        line.setAttribute("x1", x1); line.setAttribute("y1", y1);
+        line.setAttribute("x2", x1 + 36); line.setAttribute("y2", y1);
+        line.setAttribute("stroke", color); line.setAttribute("stroke-width", "2.2"); line.setAttribute("stroke-dasharray", "4 3");
+        const mark = document.createElementNS(SVG, "text");
+        mark.setAttribute("x", x1 + 42); mark.setAttribute("y", y1 + 4);
+        mark.setAttribute("fill", color); mark.setAttribute("font-size", "13"); mark.setAttribute("font-weight", "700");
+        mark.textContent = "✕";
+        svg.append(line, mark);
+      }
+    }
+  }
+
+  function renderBoard(view) {
+    currentReply = readReply(view);
+    currentClaims = currentReply ? analyzeClaims(view, currentReply.text) : [];
+    const activeClaims = currentClaims.filter((c) => !dismissed.has(c.id));
+
+    if (currentReply) {
+      kitaru.renderText($("sd-reply"), {
+        text: currentReply.text,
+        nodeId: currentReply.nodeId,
+        path: currentReply.path,
+        ranges: activeClaims.map((c) => ({ start: c.start, end: c.end, status: c.status })),
+        decorate: (piece, ranges) => {
+          const worst = ranges.find((r) => r.status === "bad") || ranges.find((r) => r.status === "warn") || ranges[0];
+          if (worst) piece.classList.add(`sd-hl-${worst.status}`);
+        },
+      });
+    } else {
+      $("sd-reply").textContent = "No reply recorded.";
+    }
+
+    const canWrite = view.capabilities.can_write;
+    $("sd-claims").replaceChildren(...currentClaims.map((claim) => {
+      const isDim = dismissed.has(claim.id);
+      const saved = isClaimSaved(claim);
+      const card = el("div", `sd-card sd-${claim.status}${isDim ? " sd-dim" : ""}`);
+      card.dataset.claimId = claim.id;
+      const top = el("div", "sd-card-top");
+      top.append(el("span", `sd-tag sd-${claim.status}`, claim.label));
+      if (saved) top.append(el("span", "kv-hint", "Flagged"));
+      card.append(top, el("div", "sd-quote", `“${claim.quote}”`), el("div", "sd-reason", claim.reason));
+      if (claim.status !== "good" && !saved) {
+        const actions = el("div", "sd-actions");
+        if (canWrite && currentReply && !isDim) {
+          const flagBtn = el("button", "kv-btn kv-primary", "Flag claim");
+          flagBtn.addEventListener("click", async () => {
+            try {
+              await kitaru.note({
+                selector: { node_id: currentReply.nodeId, path: currentReply.path, span: { start: claim.start, end: claim.end } },
+                quote: claim.quote,
+                text: claim.noteText,
+              });
+              if (view.investigation) await kitaru.setVerdict("problematic");
+              kitaru.ui.toast("Flagged");
+            } catch (error) { kitaru.ui.toast(error.message, true); }
+          });
+          actions.append(flagBtn);
+        }
+        const toggleBtn = el("button", "kv-link", isDim ? "Restore" : "Dismiss");
+        toggleBtn.addEventListener("click", () => {
+          if (isDim) dismissed.delete(claim.id); else dismissed.add(claim.id);
+          renderBoard(view);
+          kitaru.reportSize();
+        });
+        actions.append(toggleBtn);
+        card.append(actions);
+      }
+      return card;
+    }));
+
+    const tools = view.nodes.filter((n) => n.node_type === "tool_call");
+    $("sd-receipts").replaceChildren(...tools.map((node) => {
+      const refused = isRefused(node);
+      const card = kitaru.mark(el("button", `sd-receipt${refused ? " sd-bad" : ""}`), { nodeId: node.id, kind: "node" });
+      card.dataset.receiptId = node.id;
+      const top = el("div", "sd-receipt-name");
+      top.append(el("span", "", node.tool_name || node.name), el("span", `sd-tag ${refused ? "sd-bad" : "sd-good"}`, refused ? "rejected" : "ok"));
+      const detail = node.outputs?.message || (node.outputs?.detail) || "";
+      const extra = node.outputs?.amount ? `$${node.outputs.amount} · ` : "";
+      card.append(top, el("div", "sd-receipt-msg", `${extra}${detail}`));
+      card.addEventListener("click", () => kitaru.ui.compose(kitaru.target(card), { title: `Note on ${node.tool_name || node.name}` }));
+      return card;
+    }));
+
+    requestAnimationFrame(drawWires);
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("sd-note-input").disabled = !canWrite;
+    $("sd-note-save").disabled = !canWrite;
+    $("sd-compose").hidden = !canWrite;
+
+    const box = $("sd-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "sd-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "sd-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "sd-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input");
+        area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel");
+        cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim();
+          if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; }
+          catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "sd-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "sd-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("sd-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I reviewed session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in said-versus-did and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("sd-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("sd-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("sd-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    $("sd-note-input").value = "";
+    const ticket = readTicket(view);
+    $("sd-title").textContent = ticket.subject;
+    $("sd-meta").textContent = [ticket.ticket, ticket.name].filter(Boolean).join(" · ");
+    refresh(view);
+  }
+  function refresh(view) {
+    renderQueue(view);
+    renderBoard(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+  });
+  window.addEventListener("resize", () => requestAnimationFrame(drawWires));
+  $("sd-note-save").addEventListener("click", saveSessionNote);
+  $("sd-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>
