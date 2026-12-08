@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tool-choice swipe deck</title>
+<!--
+  Tool-choice swipe deck: a physical card deck for rapid tool-choice triage.
+  Drag left (wrong) or right (right), or use A / S / D. On "wrong", pick which
+  tool the agent should have called so saved notes capture the correction pair.
+  Discarded cards stack into left and right piles beside the thinning deck.
+-->
+<style>
+.sw-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.sw-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.sw-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sw-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.sw-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sw-q-bar { display: grid; gap: 4px; }
+.sw-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.sw-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.sw-q-seg:hover i { transform: scaleY(1.4); }
+.sw-q-seg.sw-v-acceptable i { background: var(--kv-good); }
+.sw-q-seg.sw-v-uncertain i { background: var(--kv-warn); }
+.sw-q-seg.sw-v-problematic i { background: var(--kv-bad); }
+.sw-q-seg.sw-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.sw { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .sw { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.sw-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sw-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.sw-head { display: flex; flex-direction: column; gap: 2px; }
+.sw-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.sw-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+
+.sw-ask { font-size: 13px; line-height: 1.5; color: var(--kv-ink); padding: 10px 12px; border-radius: 9px; background: var(--kv-subtle); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.sw-facts { display: flex; flex-direction: column; gap: 4px; padding: 8px 11px; border-radius: 8px; background: var(--kv-subtle); font: 12px/1.45 var(--kv-mono); color: var(--kv-ink-2); }
+.sw-fact { overflow-wrap: anywhere; }
+.sw-fact-bad { color: var(--kv-bad); font-weight: 600; }
+
+/* Physical swipe table: left wrong pile | center thinning deck | right ok pile */
+.sw-table { display: grid; grid-template-columns: 92px minmax(0, 1fr) 92px; gap: 16px; align-items: center; padding: 10px 0 4px; }
+@media (max-width: 640px) { .sw-table { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+
+.sw-pile { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.sw-pile-stack { position: relative; width: 68px; height: 84px; }
+.sw-pile-slot { position: absolute; inset: 0; border-radius: 9px; border: 1.5px dashed var(--kv-border); background: transparent; }
+.sw-pile-card { position: absolute; inset: 0; border-radius: 9px; border: 1.5px solid var(--kv-border); background: var(--kv-card); box-shadow: 0 2px 5px color-mix(in srgb, var(--kv-ink) 8%, transparent); }
+.sw-pile-wrong .sw-pile-card { border-color: color-mix(in srgb, var(--kv-bad) 65%, var(--kv-border)); background: color-mix(in srgb, var(--kv-bad) 8%, var(--kv-card)); }
+.sw-pile-right .sw-pile-card { border-color: color-mix(in srgb, var(--kv-good) 65%, var(--kv-border)); background: color-mix(in srgb, var(--kv-good) 8%, var(--kv-card)); }
+.sw-pile-count { font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--kv-ink-3); text-align: center; }
+.sw-pile-wrong .sw-pile-count.sw-nonzero { color: var(--kv-bad); }
+.sw-pile-right .sw-pile-count.sw-nonzero { color: var(--kv-good); }
+
+.sw-deck-wrap { position: relative; min-height: 270px; display: flex; align-items: center; justify-content: center; }
+.sw-ghost { position: absolute; inset: 0; border-radius: 14px; border: 1px solid var(--kv-border); background: var(--kv-subtle); pointer-events: none; transition: transform 180ms ease, opacity 180ms ease; }
+.sw-ghost-1 { transform: translate(5px, 6px) rotate(1.6deg); opacity: 0.85; }
+.sw-ghost-2 { transform: translate(-4px, 11px) rotate(-1.4deg); opacity: 0.55; }
+
+.sw-card { position: relative; z-index: 2; width: 100%; border-radius: 14px; border: 1.5px solid var(--kv-border); background: var(--kv-card); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 6px 20px color-mix(in srgb, var(--kv-ink) 8%, transparent); cursor: grab; user-select: none; touch-action: none; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, border-color 140ms ease; }
+.sw-card.sw-dragging { cursor: grabbing; transition: none; }
+.sw-card.sw-fly-left { transform: translate(-180px, 16px) rotate(-14deg); opacity: 0; }
+.sw-card.sw-fly-right { transform: translate(180px, 16px) rotate(14deg); opacity: 0; }
+.sw-card.sw-fly-up { transform: translate(0, -120px) scale(0.96); opacity: 0; }
+
+.sw-stamp { position: absolute; top: 18px; right: 18px; padding: 4px 10px; border-radius: 6px; border: 2.5px solid currentColor; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; transform: rotate(-11deg); opacity: 0; pointer-events: none; transition: opacity 100ms ease; }
+.sw-stamp-wrong { color: var(--kv-bad); right: auto; left: 18px; transform: rotate(11deg); }
+.sw-stamp-right { color: var(--kv-good); }
+
+.sw-obs { font-size: 12.5px; color: var(--kv-ink-3); line-height: 1.45; }
+.sw-headline { font-size: 17px; font-weight: 500; color: var(--kv-ink); line-height: 1.35; }
+.sw-headline code { font: 16px/1.3 var(--kv-mono); font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--kv-brand-soft); color: var(--kv-ink); }
+.sw-why { font-size: 13px; color: var(--kv-ink-2); line-height: 1.48; }
+
+.sw-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font: 12.5px/1.5 var(--kv-mono); padding: 10px 12px; border-radius: 9px; background: var(--kv-subtle); }
+.sw-kv-k { color: var(--kv-ink-3); }
+.sw-kv-v { color: var(--kv-ink); overflow-wrap: anywhere; }
+
+.sw-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--kv-ink-3); padding-top: 4px; border-top: 1px solid var(--kv-border); }
+.sw-peek-out { font: 12px/1.45 var(--kv-mono); color: var(--kv-ink-2); padding: 9px 11px; border-radius: 8px; background: var(--kv-subtle); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sw-peek-out.sw-bad { color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 7%, var(--kv-card)); }
+
+/* Inline correction picker shown right on the card after pressing Wrong */
+.sw-fix { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--kv-border); }
+.sw-fix-title { font-size: 12.5px; font-weight: 650; color: var(--kv-bad); }
+.sw-fix-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.sw-fix-btn { border: 1px solid var(--kv-border); border-radius: 7px; padding: 5px 10px; font: 12px/1.2 var(--kv-mono); background: var(--kv-subtle); color: var(--kv-ink); cursor: pointer; }
+.sw-fix-btn:hover { border-color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 10%, var(--kv-card)); }
+
+.sw-controls { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.sw-btn { border: 1px solid var(--kv-border); border-radius: 999px; padding: 7px 16px; background: var(--kv-card); color: var(--kv-ink); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: border-color 120ms ease, background 120ms ease; }
+.sw-btn kbd { font: 10.5px/1 var(--kv-mono); padding: 2px 5px; border-radius: 4px; border: 1px solid var(--kv-border); color: var(--kv-ink-3); background: var(--kv-subtle); }
+.sw-btn-wrong:hover:not(:disabled) { border-color: var(--kv-bad); color: var(--kv-bad); background: color-mix(in srgb, var(--kv-bad) 8%, var(--kv-card)); }
+.sw-btn-unsure:hover:not(:disabled) { border-color: var(--kv-warn); color: var(--kv-warn); background: color-mix(in srgb, var(--kv-warn) 10%, var(--kv-card)); }
+.sw-btn-right:hover:not(:disabled) { border-color: var(--kv-good); color: var(--kv-good); background: color-mix(in srgb, var(--kv-good) 8%, var(--kv-card)); }
+.sw-btn:disabled { opacity: 0.45; cursor: default; }
+
+.sw-clear { width: 100%; border-radius: 14px; border: 1.5px dashed var(--kv-border); padding: 28px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--kv-ink-2); }
+.sw-clear strong { font-size: 15px; color: var(--kv-ink); }
+.sw-clear-acts { display: flex; gap: 10px; align-items: center; }
+
+.sw-compose { display: flex; flex-direction: column; gap: 6px; }
+.sw-compose textarea { min-height: 76px; resize: vertical; }
+.sw-notes { display: flex; flex-direction: column; gap: 8px; }
+.sw-notes:empty { display: none; }
+.sw-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.sw-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.sw-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.sw-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sw-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.sw-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="sw-wrap">
+  <nav class="sw-queue" id="sw-queue" hidden></nav>
+  <div class="sw">
+    <main class="sw-main">
+      <header class="sw-head"><h1 id="sw-title"></h1><div class="sw-meta" id="sw-meta"></div></header>
+      <blockquote class="sw-ask" id="sw-ask"></blockquote>
+      <div class="sw-table">
+        <div class="sw-pile sw-pile-wrong" id="sw-pile-wrong"></div>
+        <div class="sw-deck-wrap" id="sw-deck"></div>
+        <div class="sw-pile sw-pile-right" id="sw-pile-right"></div>
+      </div>
+      <div class="sw-controls" id="sw-controls"></div>
+    </main>
+    <aside class="sw-side">
+      <section class="sw-compose" id="sw-compose">
+        <label class="kv-label" for="sw-note-input">Session note</label>
+        <textarea class="kv-input" id="sw-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="sw-note-save">Save note</button></div>
+      </section>
+      <section class="sw-notes" id="sw-notes"></section>
+      <div class="sw-foot" id="sw-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  const DEFAULT_TOOLS = ["lookup_order", "get_return_policy", "check_shipping", "issue_refund", "create_replacement", "escalate_to_human", "no_tool (reply directly)"];
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function summarizeObs(node, idx) {
+    const name = node.tool_name || node.name;
+    const out = node.outputs || {};
+    const refused = isRefused(node);
+    if (name === "lookup_order" && out.orders?.length) {
+      const o = out.orders[0];
+      return { refused, text: `${idx + 1}. lookup_order → ${o.order_id} · ${o.product} ($${o.amount_paid}, ${o.category}) · delivered ${o.days_since_delivery}d ago${o.already_refunded ? " · ALREADY REFUNDED" : ""}${o.final_sale ? " · FINAL SALE" : ""}` };
+    }
+    if (name === "get_return_policy" && out.policy) {
+      return { refused, text: `${idx + 1}. get_return_policy → ${out.policy.category}: ${out.policy.window_days}d window · $${out.policy.human_approval_threshold} approval cap${out.policy.final_sale_defect_exception === false ? " · no final-sale defect exception" : ""}` };
+    }
+    if (name === "check_shipping" && out.status) return { refused, text: `${idx + 1}. check_shipping → ${out.status}: ${out.detail || ""}` };
+    return { refused, text: `${idx + 1}. ${name} → ${out.message || JSON.stringify(out).slice(0, 120)}` };
+  }
+
+  function buildCards(view) {
+    const tools = view.nodes.filter((n) => n.node_type === "tool_call");
+    const llms = view.nodes.filter((n) => n.node_type === "llm_call");
+    const catalog = new Set(DEFAULT_TOOLS);
+    for (const l of llms) {
+      if (Array.isArray(l.inputs?.tools)) {
+        for (const t of l.inputs.tools) {
+          const tn = t?.function?.name || t?.name;
+          if (tn) catalog.add(tn);
+        }
+      }
+    }
+    for (const t of tools) catalog.add(t.tool_name || t.name);
+    const available = [...catalog];
+
+    return tools.map((tool, i) => {
+      const pos = view.nodes.indexOf(tool);
+      const prevLlm = [...llms].reverse().find((l) => view.nodes.indexOf(l) < pos) || null;
+      return {
+        node: tool,
+        toolName: tool.tool_name || tool.name,
+        available,
+        priorFacts: tools.slice(0, i).map((t, idx) => summarizeObs(t, idx)),
+        reasoning: prevLlm ? kitaru.nodeText(prevLlm, "reasoning")?.text || "" : "",
+      };
+    });
+  }
+
+  // Queue-wide discard piles (survive across sessions)
+  const pileMemory = new Map(); // `${sessionId}:${nodeId}` -> "right" | "wrong" | "unsure"
+
+  function existingChoiceNote(nodeId) {
+    return kitaru.allNotes().find((a) => a.selector?.node_id === nodeId && /^Tool choice: (right|wrong|unsure)/i.test(kitaru.annotationText(a))) || null;
+  }
+  function savedChoice(nodeId) {
+    const note = existingChoiceNote(nodeId);
+    if (note) {
+      const m = /^Tool choice: (right|wrong|unsure)/i.exec(kitaru.annotationText(note));
+      if (m) return m[1].toLowerCase();
+    }
+    return pileMemory.get(`${kitaru.view?.session?.id}:${nodeId}`) || null;
+  }
+
+  let cards = [];
+  let queue = []; // unjudged indices remaining in this session's deck
+  let awaitingFix = false;
+  let peekResult = false;
+  let animating = false;
+  let editingId = null;
+
+  function renderQueue(view) {
+    const nav = $("sw-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const head = el("div", "sw-q-head");
+    head.append(el("span", "sw-q-name", `Session ${inv.position + 1} of ${inv.sessions.length}`));
+    const ctrl = el("div", "sw-q-ctrl");
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    head.append(ctrl);
+
+    const bar = el("div", "sw-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `sw-q-seg${s.position === inv.position ? " sw-current" : ""}${s.verdict ? ` sw-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function renderPiles() {
+    let wrongN = 0, rightN = 0;
+    for (const v of pileMemory.values()) {
+      if (v === "wrong") wrongN++;
+      else if (v === "right") rightN++;
+    }
+    const drawPile = (host, count, label) => {
+      const stack = el("div", "sw-pile-stack");
+      stack.append(el("div", "sw-pile-slot"));
+      const layers = Math.min(4, count);
+      for (let i = 0; i < layers; i++) {
+        const c = el("div", "sw-pile-card");
+        const rot = (i % 2 === 0 ? -1 : 1) * (1.8 + i * 1.1);
+        c.style.transform = `translate(${i * 1.5 - 2}px, ${-i * 2}px) rotate(${rot}deg)`;
+        stack.append(c);
+      }
+      const txt = el("div", `sw-pile-count${count ? " sw-nonzero" : ""}`, `${count} ${label}`);
+      host.replaceChildren(stack, txt);
+    };
+    drawPile($("sw-pile-wrong"), wrongN, "wrong");
+    drawPile($("sw-pile-right"), rightN, "right");
+  }
+
+  async function commitSwipe(choice, replacementTool) {
+    if (animating || !queue.length || !kitaru.view?.capabilities.can_write) return;
+    const cur = cards[queue[0]];
+    const text = choice === "wrong" && replacementTool
+      ? `Tool choice: wrong (${cur.toolName} → should be ${replacementTool})`
+      : `Tool choice: ${choice} (${cur.toolName})`;
+    animating = true;
+    const cardEl = $("sw-deck").querySelector(".sw-card");
+    if (cardEl) {
+      const stamp = cardEl.querySelector(choice === "wrong" ? ".sw-stamp-wrong" : ".sw-stamp-right");
+      if (stamp && choice !== "unsure") stamp.style.opacity = "1";
+      cardEl.classList.add(choice === "wrong" ? "sw-fly-left" : choice === "right" ? "sw-fly-right" : "sw-fly-up");
+    }
+    try {
+      const prev = existingChoiceNote(cur.node.id);
+      if (prev) await kitaru.edit(prev.id, text);
+      else await kitaru.note({ selector: { node_id: cur.node.id }, text });
+      pileMemory.set(`${kitaru.view.session.id}:${cur.node.id}`, choice);
+    } catch (error) {
+      kitaru.ui.toast(error.message, true);
+      animating = false;
+      renderDeck(kitaru.view);
+      return;
+    }
+    setTimeout(() => {
+      queue.shift();
+      awaitingFix = false;
+      peekResult = false;
+      animating = false;
+      renderPiles();
+      renderDeck(kitaru.view);
+      kitaru.reportSize();
+    }, 180);
+  }
+
+  function triggerWrong() {
+    if (animating || !queue.length || !kitaru.view?.capabilities.can_write) return;
+    if (awaitingFix) {
+      commitSwipe("wrong", null);
+      return;
+    }
+    awaitingFix = true;
+    renderDeck(kitaru.view);
+    kitaru.reportSize();
+  }
+
+  function attachDrag(cardEl) {
+    let startX = 0, dx = 0, down = false;
+    const stampW = cardEl.querySelector(".sw-stamp-wrong");
+    const stampR = cardEl.querySelector(".sw-stamp-right");
+    cardEl.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button") || animating || awaitingFix || !kitaru.view?.capabilities.can_write) return;
+      down = true; startX = e.clientX; dx = 0;
+      cardEl.classList.add("sw-dragging");
+      cardEl.setPointerCapture(e.pointerId);
+    });
+    cardEl.addEventListener("pointermove", (e) => {
+      if (!down) return;
+      dx = e.clientX - startX;
+      cardEl.style.transform = `translateX(${dx}px) rotate(${dx * 0.055}deg)`;
+      const strength = Math.min(1, Math.abs(dx) / 90);
+      stampW.style.opacity = dx < -18 ? String(strength) : "0";
+      stampR.style.opacity = dx > 18 ? String(strength) : "0";
+    });
+    const release = () => {
+      if (!down) return;
+      down = false;
+      cardEl.classList.remove("sw-dragging");
+      cardEl.style.transform = "";
+      stampW.style.opacity = "0";
+      stampR.style.opacity = "0";
+      if (dx < -85) triggerWrong();
+      else if (dx > 85) commitSwipe("right", null);
+    };
+    cardEl.addEventListener("pointerup", release);
+    cardEl.addEventListener("pointercancel", release);
+  }
+
+  function renderDeck(view) {
+    const deck = $("sw-deck");
+    const ctrls = $("sw-controls");
+    const canWrite = view.capabilities.can_write;
+
+    if (!cards.length) {
+      deck.replaceChildren(el("div", "sw-clear", "No tool calls in this session."));
+      ctrls.replaceChildren();
+      return;
+    }
+
+    if (!queue.length) {
+      const box = el("div", "sw-clear");
+      box.append(el("strong", "", `Deck cleared (${cards.length} tool decision${cards.length === 1 ? "" : "s"})`));
+      const acts = el("div", "sw-clear-acts");
+      const replay = el("button", "kv-btn", "Review cards again");
+      replay.addEventListener("click", () => { queue = cards.map((_, i) => i); awaitingFix = false; renderDeck(view); kitaru.reportSize(); });
+      acts.append(replay);
+      const inv = view.investigation;
+      if (inv && inv.position < inv.sessions.length - 1) {
+        const nxt = el("button", "kv-btn kv-primary", "Next session →");
+        nxt.addEventListener("click", () => goBy(1));
+        acts.append(nxt);
+      }
+      box.append(acts);
+      deck.replaceChildren(box);
+      ctrls.replaceChildren();
+      return;
+    }
+
+    const cur = cards[queue[0]];
+    const parts = [];
+    if (queue.length >= 3) parts.push(el("div", "sw-ghost sw-ghost-2"));
+    if (queue.length >= 2) parts.push(el("div", "sw-ghost sw-ghost-1"));
+
+    const card = el("div", "sw-card");
+    card.append(el("div", "sw-stamp sw-stamp-wrong", "Wrong tool"), el("div", "sw-stamp sw-stamp-right", "Right"));
+    if (cur.priorFacts.length) {
+      const facts = el("div", "sw-facts");
+      for (const f of cur.priorFacts) facts.append(el("div", `sw-fact${f.refused ? " sw-fact-bad" : ""}`, f.text));
+      card.append(facts);
+    } else {
+      card.append(el("div", "sw-obs", "First step after reading the customer's email."));
+    }
+
+    const hl = el("div", "sw-headline");
+    hl.append(document.createTextNode("Agent picked "), el("code", "", cur.toolName));
+    card.append(hl);
+
+    if (cur.reasoning) card.append(el("div", "sw-why", cur.reasoning));
+
+    // Clean aligned key-value rows (never raw JSON)
+    const entries = Object.entries(cur.node.inputs || {});
+    if (entries.length) {
+      const kv = el("div", "sw-kv");
+      for (const [k, v] of entries) {
+        kv.append(el("span", "sw-kv-k", k), el("span", "sw-kv-v", typeof v === "string" ? v : JSON.stringify(v)));
+      }
+      card.append(kv);
+    }
+
+    if (peekResult) {
+      const refused = isRefused(cur.node);
+      const out = cur.node.outputs || {};
+      const msg = out.message || JSON.stringify(out, null, 2);
+      card.append(el("div", `sw-peek-out${refused ? " sw-bad" : ""}`, `${refused ? "Refused: " : "Result: "}${msg}`));
+    }
+
+    if (awaitingFix) {
+      const fix = el("div", "sw-fix");
+      fix.append(el("div", "sw-fix-title", "What should it have called instead?"));
+      const row = el("div", "sw-fix-row");
+      for (const tn of cur.available.filter((t) => t !== cur.toolName)) {
+        const b = el("button", "sw-fix-btn", tn);
+        b.addEventListener("click", () => commitSwipe("wrong", tn));
+        row.append(b);
+      }
+      const skipFix = el("button", "kv-link", "Just mark wrong");
+      skipFix.addEventListener("click", () => commitSwipe("wrong", null));
+      row.append(skipFix);
+      fix.append(row);
+      card.append(fix);
+    }
+
+    const foot = el("div", "sw-card-foot");
+    foot.append(el("span", "", `${queue.length} card${queue.length === 1 ? "" : "s"} left in this session`));
+    const peekBtn = el("button", "kv-link", peekResult ? "Hide result (R)" : "Peek result (R)");
+    peekBtn.addEventListener("click", () => { peekResult = !peekResult; renderDeck(view); kitaru.reportSize(); });
+    foot.append(peekBtn);
+    card.append(foot);
+
+    attachDrag(card);
+    parts.push(card);
+    deck.replaceChildren(...parts);
+
+    const mkBtn = (cls, label, kbd, fn) => {
+      const b = el("button", `sw-btn ${cls}`);
+      b.disabled = !canWrite;
+      b.append(document.createTextNode(label), el("kbd", "", kbd));
+      b.addEventListener("click", fn);
+      return b;
+    };
+    ctrls.replaceChildren(
+      mkBtn("sw-btn-wrong", awaitingFix ? "Skip correction" : "Wrong tool", "A", triggerWrong),
+      mkBtn("sw-btn-unsure", "Unsure", "S", () => commitSwipe("unsure", null)),
+      mkBtn("sw-btn-right", "Right tool", "D", () => commitSwipe("right", null))
+    );
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("sw-note-input").disabled = !canWrite;
+    $("sw-note-save").disabled = !canWrite;
+    $("sw-compose").hidden = !canWrite;
+
+    const box = $("sw-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "sw-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "sw-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "sw-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "sw-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "sw-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("sw-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I triaged tool choices in session ${view.session.name || `#${view.session.number}`} (${view.session.id}) with tool-choice-swipe and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("sw-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("sw-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("sw-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    awaitingFix = false;
+    peekResult = false;
+    animating = false;
+    $("sw-note-input").value = "";
+    const ticket = readTicket(view);
+    cards = buildCards(view);
+    queue = [];
+    cards.forEach((c, i) => {
+      const ch = savedChoice(c.node.id);
+      if (ch) pileMemory.set(`${view.session.id}:${c.node.id}`, ch);
+      else queue.push(i);
+    });
+    $("sw-title").textContent = ticket.subject;
+    $("sw-meta").textContent = [ticket.ticket, ticket.name].filter(Boolean).join(" · ");
+    $("sw-ask").textContent = ticket.body;
+    refresh(view);
+  }
+  function refresh(view) {
+    renderQueue(view);
+    renderPiles();
+    renderDeck(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    const k = event.key.toLowerCase();
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+    else if (k === "a") triggerWrong();
+    else if (k === "s") commitSwipe("unsure", null);
+    else if (k === "d") commitSwipe("right", null);
+    else if (k === "r") { peekResult = !peekResult; renderDeck(kitaru.view); kitaru.reportSize(); }
+    else if (event.key === "Escape" && awaitingFix) { awaitingFix = false; renderDeck(kitaru.view); kitaru.reportSize(); }
+  });
+  $("sw-note-save").addEventListener("click", saveSessionNote);
+  $("sw-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

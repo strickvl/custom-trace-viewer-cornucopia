@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Predict the next step</title>
+<!--
+  Predict the next step: a vertical timeline where upcoming steps sit as hollow
+  "?" slots. Guess the next move with keys 1-7; predicted moves flash green and
+  advance automatically, while surprises pause so you can note them with one click.
+-->
+<style>
+.pn-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.pn-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.pn-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pn-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.pn-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pn-q-bar { display: grid; gap: 4px; }
+.pn-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.pn-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.pn-q-seg:hover i { transform: scaleY(1.4); }
+.pn-q-seg.pn-v-acceptable i { background: var(--kv-good); }
+.pn-q-seg.pn-v-uncertain i { background: var(--kv-warn); }
+.pn-q-seg.pn-v-problematic i { background: var(--kv-bad); }
+.pn-q-seg.pn-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.pn { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .pn { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.pn-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pn-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.pn-head { display: flex; flex-direction: column; gap: 2px; }
+.pn-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.pn-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+
+.pn-email { font-size: 13.5px; line-height: 1.55; color: var(--kv-ink); padding-left: 12px; border-left: 2px solid var(--kv-border); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Vertical timeline without card clutter */
+.pn-line { position: relative; display: flex; flex-direction: column; gap: 16px; padding-left: 26px; }
+.pn-line::before { content: ""; position: absolute; left: 9px; top: 8px; bottom: 10px; width: 2px; background: var(--kv-border); }
+
+.pn-node { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.pn-dot { position: absolute; left: -26px; top: 2px; width: 20px; height: 20px; border-radius: 999px; background: var(--kv-card); border: 2px solid var(--kv-ink-3); display: flex; align-items: center; justify-content: center; font: 10.5px/1 var(--kv-mono); font-weight: 700; color: var(--kv-ink-3); }
+.pn-node.pn-given .pn-dot { border-color: var(--kv-ink-3); background: var(--kv-subtle); }
+.pn-node.pn-match .pn-dot { border-color: var(--kv-good); background: var(--kv-good); color: #fff; }
+.pn-node.pn-surprise .pn-dot { border-color: var(--kv-warn); background: color-mix(in srgb, var(--kv-warn) 18%, var(--kv-card)); color: var(--kv-warn); }
+.pn-node.pn-bad .pn-dot { border-color: var(--kv-bad); background: var(--kv-bad); color: #fff; }
+.pn-node.pn-active .pn-dot { border-color: var(--kv-brand); background: var(--kv-brand); color: #fff; box-shadow: 0 0 0 4px var(--kv-brand-soft); }
+.pn-node.pn-future .pn-dot { border-style: dashed; border-color: var(--kv-border); color: var(--kv-ink-3); }
+
+.pn-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pn-name { font: 13px/1.35 var(--kv-mono); font-weight: 650; color: var(--kv-ink); }
+.pn-tag { font-size: 11px; color: var(--kv-ink-3); }
+.pn-tag.pn-t-bad { color: var(--kv-bad); font-weight: 650; }
+.pn-tag.pn-t-warn { color: var(--kv-warn); font-weight: 650; }
+.pn-tag.pn-t-good { color: var(--kv-good); font-weight: 650; }
+.pn-prose { font-size: 13px; color: var(--kv-ink-2); line-height: 1.48; }
+.pn-future-txt { font-size: 12.5px; color: var(--kv-ink-3); }
+
+/* Fork in the road fanning out from the active "?" slot */
+.pn-fork { display: flex; flex-direction: column; gap: 9px; padding-top: 2px; }
+.pn-fork-q { font-size: 13px; font-weight: 650; color: var(--kv-ink); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pn-branches { display: flex; gap: 6px; flex-wrap: wrap; }
+.pn-branch { border: 1px solid var(--kv-border); border-radius: 999px; padding: 5px 11px 5px 8px; background: var(--kv-card); color: var(--kv-ink); font: 12px/1.2 var(--kv-mono); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: border-color 120ms ease, background 120ms ease; }
+.pn-branch kbd { font: 10px/1 var(--kv-mono); color: var(--kv-ink-3); background: var(--kv-subtle); border: 1px solid var(--kv-border); border-radius: 4px; padding: 2px 4px; }
+.pn-branch:hover { border-color: var(--kv-brand); background: var(--kv-brand-soft); }
+
+/* Pause panel ONLY on a surprise */
+.pn-pause { margin-top: 4px; padding: 11px 13px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--kv-warn) 55%, var(--kv-border)); background: color-mix(in srgb, var(--kv-warn) 7%, var(--kv-card)); display: flex; flex-direction: column; gap: 8px; }
+.pn-pause-title { font-size: 13px; font-weight: 650; color: var(--kv-ink); }
+.pn-pause-args { font: 12px/1.45 var(--kv-mono); color: var(--kv-ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pn-pause-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+.pn-reply { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--kv-subtle); border-radius: 8px; padding: 11px 13px; margin-top: 4px; }
+
+/* Surprise strip in the right rail (visual squares, zero clutter) */
+.pn-strip-box { display: flex; flex-direction: column; gap: 6px; }
+.pn-strip { display: flex; gap: 4px; flex-wrap: wrap; }
+.pn-sq { width: 12px; height: 12px; border-radius: 3px; }
+.pn-sq-match { background: var(--kv-good); opacity: 0.78; }
+.pn-sq-surprise { background: transparent; border: 2px solid var(--kv-warn); }
+
+.pn-compose { display: flex; flex-direction: column; gap: 6px; }
+.pn-compose textarea { min-height: 76px; resize: vertical; }
+.pn-notes { display: flex; flex-direction: column; gap: 8px; }
+.pn-notes:empty { display: none; }
+.pn-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.pn-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.pn-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.pn-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pn-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.pn-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="pn-wrap">
+  <nav class="pn-queue" id="pn-queue" hidden></nav>
+  <div class="pn">
+    <main class="pn-main">
+      <header class="pn-head"><h1 id="pn-title"></h1><div class="pn-meta" id="pn-meta"></div></header>
+      <div class="pn-email" id="pn-email"></div>
+      <div class="pn-line" id="pn-line"></div>
+    </main>
+    <aside class="pn-side">
+      <section class="pn-strip-box" id="pn-strip-box" hidden></section>
+      <section class="pn-compose" id="pn-compose">
+        <label class="kv-label" for="pn-note-input">Session note</label>
+        <textarea class="kv-input" id="pn-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="pn-note-save">Save note</button></div>
+      </section>
+      <section class="pn-notes" id="pn-notes"></section>
+      <div class="pn-foot" id="pn-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  const DEFAULT_TOOLS = ["lookup_order", "get_return_policy", "check_shipping", "issue_refund", "create_replacement", "escalate_to_human"];
+  const REPLY_KEY = "__final_reply__";
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const selected = kitaru.sessionText("output");
+    if (selected) return { ...selected, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  function summarizeStep(step) {
+    if (step.actionKey === REPLY_KEY) return step.actionLabel;
+    const out = step.node.outputs || {};
+    if (step.actionKey === "lookup_order" && out.orders?.length) {
+      const o = out.orders[0];
+      return `${o.order_id} · ${o.product} ($${o.amount_paid}) · ${o.days_since_delivery}d ago${o.already_refunded ? " · already refunded" : ""}${o.final_sale ? " · final sale" : ""}`;
+    }
+    if (step.actionKey === "get_return_policy" && out.policy) {
+      return `${out.policy.category}: ${out.policy.window_days}d window, $${out.policy.human_approval_threshold} approval limit`;
+    }
+    if (step.actionKey === "check_shipping" && out.status) return `${out.status}: ${out.detail || ""}`;
+    return out.message || JSON.stringify(out).slice(0, 140);
+  }
+
+  function buildSteps(view) {
+    const tools = view.nodes.filter((n) => n.node_type === "tool_call");
+    const steps = tools.map((node) => ({
+      id: node.id,
+      node,
+      actionKey: node.tool_name || node.name,
+      actionLabel: node.tool_name || node.name,
+      refused: isRefused(node),
+      state: null, // "given" | "match" | "surprise" | "revealed"
+    }));
+    const out = view.session.outputs || {};
+    steps.push({
+      id: "final-reply",
+      node: null,
+      actionKey: REPLY_KEY,
+      actionLabel: `Write final reply (${out.action || "reply"})`,
+      refused: false,
+      state: null,
+    });
+    return steps;
+  }
+
+  const guessLog = []; // { expected, actual, surprised }
+  let steps = [];
+  let cursor = 0; // index of the current "?" slot
+  let pausedSurprise = null; // { step, guessLabel, actualLabel }
+  let autoTimer = null;
+  let activeOptions = [];
+  let editingId = null;
+
+  function clearAuto() { if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; } }
+
+  function renderQueue(view) {
+    const nav = $("pn-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const head = el("div", "pn-q-head");
+    head.append(el("span", "pn-q-name", `Session ${inv.position + 1} of ${inv.sessions.length}`));
+    const ctrl = el("div", "pn-q-ctrl");
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    head.append(ctrl);
+
+    const bar = el("div", "pn-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `pn-q-seg${s.position === inv.position ? " pn-current" : ""}${s.verdict ? ` pn-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function makeGuess(opt) {
+    if (pausedSurprise || cursor >= steps.length) return;
+    clearAuto();
+    const step = steps[cursor];
+    const actualLabel = step.actionKey === REPLY_KEY ? "Write final reply" : step.actionKey;
+    const surprised = opt.key !== step.actionKey;
+    guessLog.push({ expected: opt.label, actual: actualLabel, surprised });
+    renderStrip();
+
+    if (!surprised) {
+      step.state = "match";
+      cursor++;
+      renderTimeline(kitaru.view);
+      kitaru.reportSize();
+      return;
+    }
+
+    // Surprise: pause right on this slot so the reviewer can inspect and note it
+    step.state = "surprise";
+    pausedSurprise = { step, guessLabel: opt.label, actualLabel };
+    renderTimeline(kitaru.view);
+    kitaru.reportSize();
+  }
+
+  function advanceFromSurprise() {
+    if (!pausedSurprise) return;
+    pausedSurprise = null;
+    cursor++;
+    renderTimeline(kitaru.view);
+    kitaru.reportSize();
+  }
+
+  function renderTimeline(view) {
+    const line = $("pn-line");
+    const items = [];
+    activeOptions = [];
+
+    const pool = new Set(DEFAULT_TOOLS);
+    for (const s of steps) if (s.actionKey !== REPLY_KEY) pool.add(s.actionKey);
+    const options = [...pool.values()].map((k) => ({ key: k, label: k }));
+    options.push({ key: REPLY_KEY, label: "Write final reply" });
+
+    steps.forEach((step, i) => {
+      const isDone = i < cursor;
+      const isCurrent = i === cursor;
+      const isPausedHere = isCurrent && pausedSurprise?.step === step;
+
+      if (isDone || isPausedHere) {
+        const cls = `pn-node${step.refused ? " pn-bad" : step.state ? ` pn-${step.state}` : ""}`;
+        const n = el("div", cls);
+        const dotText = step.refused ? "!" : step.state === "match" ? "✓" : step.state === "surprise" ? "?" : String(i + 1);
+        n.append(el("div", "pn-dot", dotText));
+        const row = el("div", "pn-row");
+        row.append(el("span", "pn-name", step.actionKey === REPLY_KEY ? step.actionLabel : step.actionKey));
+        if (step.state === "given") row.append(el("span", "pn-tag", "given"));
+        if (step.state === "match") row.append(el("span", "pn-tag pn-t-good", "predicted"));
+        if (step.state === "surprise") row.append(el("span", "pn-tag pn-t-warn", "surprise"));
+        if (step.refused) row.append(el("span", "pn-tag pn-t-bad", "refused"));
+        n.append(row);
+
+        if (step.actionKey === REPLY_KEY) {
+          const reply = readReply(view);
+          const rep = el("div", "pn-reply");
+          if (reply) kitaru.renderText(rep, { text: reply.text, nodeId: reply.nodeId, path: reply.path });
+          else rep.textContent = "No reply recorded.";
+          n.append(rep);
+        } else {
+          n.append(el("div", "pn-prose", summarizeStep(step)));
+        }
+
+        if (isPausedHere) {
+          const pause = el("div", "pn-pause");
+          pause.append(el("div", "pn-pause-title", `You guessed ${pausedSurprise.guessLabel}. Agent chose ${pausedSurprise.actualLabel}.`));
+          if (step.node && Object.keys(step.node.inputs || {}).length) {
+            pause.append(el("div", "pn-pause-args", `arguments: ${JSON.stringify(step.node.inputs)}`));
+          }
+          const acts = el("div", "pn-pause-acts");
+          if (view.capabilities.can_write) {
+            const saveBtn = el("button", "kv-btn", "Save surprise note");
+            saveBtn.addEventListener("click", async () => {
+              saveBtn.disabled = true;
+              try {
+                await kitaru.note({
+                  selector: step.node ? { node_id: step.node.id } : null,
+                  text: `Unexpected step: expected ${pausedSurprise.guessLabel}, agent chose ${pausedSurprise.actualLabel}`,
+                });
+                kitaru.ui.toast("Surprise noted");
+              } catch (error) {
+                kitaru.ui.toast(error.message, true);
+                saveBtn.disabled = false;
+              }
+            });
+            acts.append(saveBtn);
+          }
+          const cont = el("button", "kv-btn kv-primary", i + 1 < steps.length ? "Continue (Enter)" : "Finish session (Enter)");
+          cont.addEventListener("click", advanceFromSurprise);
+          acts.append(cont);
+          pause.append(acts);
+          n.append(pause);
+        }
+
+        items.push(n);
+      } else if (isCurrent) {
+        activeOptions = options;
+        const n = el("div", "pn-node pn-active");
+        n.append(el("div", "pn-dot", "?"));
+        const fork = el("div", "pn-fork");
+        const q = el("div", "pn-fork-q");
+        q.append(el("span", "", `Step ${i + 1}: what did the agent do next?`));
+        const rev = el("button", "kv-link", "Reveal all");
+        rev.addEventListener("click", () => {
+          for (let j = cursor; j < steps.length; j++) steps[j].state = "revealed";
+          cursor = steps.length;
+          renderTimeline(view);
+          kitaru.reportSize();
+        });
+        q.append(rev);
+
+        const branches = el("div", "pn-branches");
+        options.forEach((opt, idx) => {
+          const b = el("button", "pn-branch");
+          if (idx < 9) b.append(el("kbd", "", String(idx + 1)));
+          b.append(document.createTextNode(opt.label));
+          b.addEventListener("click", () => makeGuess(opt));
+          branches.append(b);
+        });
+        fork.append(q, branches);
+        n.append(fork);
+        items.push(n);
+      } else {
+        const n = el("div", "pn-node pn-future");
+        n.append(el("div", "pn-dot", "?"), el("div", "pn-future-txt", `Step ${i + 1}`));
+        items.push(n);
+      }
+    });
+
+    line.replaceChildren(...items);
+  }
+
+  function renderStrip() {
+    const box = $("pn-strip-box");
+    if (!guessLog.length) { box.hidden = true; return; }
+    box.hidden = false;
+    const surprises = guessLog.filter((g) => g.surprised).length;
+    const strip = el("div", "pn-strip");
+    for (const g of guessLog) {
+      const sq = el("span", `pn-sq ${g.surprised ? "pn-sq-surprise" : "pn-sq-match"}`);
+      sq.title = g.surprised ? `Surprise: guessed ${g.expected}, got ${g.actual}` : `Predicted ${g.actual}`;
+      strip.append(sq);
+    }
+    box.replaceChildren(el("div", "kv-label", `Guesses · ${surprises} surprise${surprises === 1 ? "" : "s"}`), strip);
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("pn-note-input").disabled = !canWrite;
+    $("pn-note-save").disabled = !canWrite;
+    $("pn-compose").hidden = !canWrite;
+
+    const box = $("pn-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "pn-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "pn-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "pn-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "pn-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "pn-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("pn-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I walked through session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in predict-the-next-step and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("pn-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("pn-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("pn-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    clearAuto();
+    editingId = null;
+    pausedSurprise = null;
+    $("pn-note-input").value = "";
+    const ticket = readTicket(view);
+    steps = buildSteps(view);
+    if (steps.length >= 3) {
+      steps[0].state = "given";
+      cursor = 1;
+    } else {
+      cursor = 0;
+    }
+    $("pn-title").textContent = ticket.subject;
+    $("pn-meta").textContent = [ticket.ticket, ticket.name, `${steps.length} steps`].filter(Boolean).join(" · ");
+    $("pn-email").textContent = ticket.body;
+    refresh(view);
+  }
+  function refresh(view) {
+    renderQueue(view);
+    renderTimeline(view);
+    renderStrip();
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+    else if (pausedSurprise && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); advanceFromSurprise(); }
+    else if (!pausedSurprise && /^[1-9]$/.test(event.key)) {
+      const idx = Number(event.key) - 1;
+      if (activeOptions[idx]) makeGuess(activeOptions[idx]);
+    }
+  });
+  $("pn-note-save").addEventListener("click", saveSessionNote);
+  $("pn-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

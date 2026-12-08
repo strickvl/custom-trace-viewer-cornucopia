@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tone map</title>
+<!--
+  Tone map: place each reply on a 2D square (Stiff <-> Human by Cold <-> Warm),
+  with dot size reflecting word count. Clicking sets the tone note and infers
+  the investigation verdict from the zone. Once 5+ replies are placed, a soft
+  cloud and average crosshair reveal the agent's overall voice.
+-->
+<style>
+.tm-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.tm-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.tm-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tm-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.tm-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tm-q-bar { display: grid; gap: 4px; }
+.tm-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.tm-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.tm-q-seg:hover i { transform: scaleY(1.4); }
+.tm-q-seg.tm-v-acceptable i { background: var(--kv-good); }
+.tm-q-seg.tm-v-uncertain i { background: var(--kv-warn); }
+.tm-q-seg.tm-v-problematic i { background: var(--kv-bad); }
+.tm-q-seg.tm-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.tm { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .tm { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.tm-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.tm-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.tm-head { display: flex; flex-direction: column; gap: 2px; }
+.tm-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.tm-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+
+/* Map is the hero on the left, reply sits beside it */
+.tm-stage { display: grid; grid-template-columns: minmax(280px, 390px) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 960px) { .tm-stage { grid-template-columns: minmax(0, 1fr); } }
+
+.tm-map-col { display: flex; flex-direction: column; gap: 8px; }
+.tm-svg { width: 100%; height: auto; aspect-ratio: 1 / 1; display: block; cursor: crosshair; touch-action: none; }
+.tm-readout { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--kv-ink-3); padding: 0 4px; }
+.tm-readout strong { color: var(--kv-ink); }
+
+.tm-text-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.tm-reply { font-size: 14px; line-height: 1.62; color: var(--kv-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm-cust-det > summary { cursor: pointer; font-size: 12px; color: var(--kv-ink-3); }
+.tm-cust-body { font-size: 13px; line-height: 1.5; color: var(--kv-ink-2); padding-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm-stats { font-size: 12px; color: var(--kv-ink-3); display: flex; gap: 12px; flex-wrap: wrap; }
+
+.tm-compose { display: flex; flex-direction: column; gap: 6px; }
+.tm-compose textarea { min-height: 76px; resize: vertical; }
+.tm-notes { display: flex; flex-direction: column; gap: 8px; }
+.tm-notes:empty { display: none; }
+.tm-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.tm-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.tm-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.tm-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.tm-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="tm-wrap">
+  <nav class="tm-queue" id="tm-queue" hidden></nav>
+  <div class="tm">
+    <main class="tm-main">
+      <header class="tm-head"><h1 id="tm-title"></h1><div class="tm-meta" id="tm-meta"></div></header>
+      <div class="tm-stage">
+        <div class="tm-map-col">
+          <svg class="tm-svg" id="tm-svg" viewBox="0 0 380 380" role="img" aria-label="2D tone map: Stiff to Human by Cold to Warm"></svg>
+          <div class="tm-readout" id="tm-readout"></div>
+        </div>
+        <div class="tm-text-col">
+          <div class="tm-reply" id="tm-rep-body"></div>
+          <div class="tm-stats" id="tm-rep-stats"></div>
+          <details class="tm-cust-det" id="tm-cust-det">
+            <summary id="tm-cust-summary">Customer email</summary>
+            <div class="tm-cust-body" id="tm-cust-body"></div>
+          </details>
+        </div>
+      </div>
+    </main>
+    <aside class="tm-side">
+      <section class="tm-compose" id="tm-compose">
+        <label class="kv-label" for="tm-note-input">Session note</label>
+        <textarea class="kv-input" id="tm-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="tm-note-save">Save note</button></div>
+      </section>
+      <section class="tm-notes" id="tm-notes"></section>
+      <div class="tm-foot" id="tm-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const SVG = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const selected = kitaru.sessionText("output");
+    if (selected) return { ...selected, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  // Queue memory: sessionId -> { x (0..100 stiff->human), y (0..100 cold->warm), words, label, position, verdict }
+  const placed = new Map();
+  let hoverPt = null;
+  let hoveredSid = null;
+  let dragging = false;
+  let currentWords = 60;
+  let editingId = null;
+
+  const SIZE = 380;
+  const PAD = 30;
+  const SPAN = SIZE - PAD * 2;
+  const toSvgX = (x) => PAD + (x / 100) * SPAN;
+  const toSvgY = (y) => PAD + ((100 - y) / 100) * SPAN;
+  const clamp = (v) => Math.max(0, Math.min(100, Math.round(v)));
+  const dotRadius = (words) => Math.max(5.5, Math.min(13, 4.5 + Math.sqrt(Math.max(10, words)) * 0.72));
+
+  // Sweet spot centered at human=72, warm=72
+  function zoneVerdict(x, y) {
+    const d = Math.hypot(x - 72, y - 72);
+    if (d <= 26) return "acceptable";
+    if (d <= 48) return "uncertain";
+    return "problematic";
+  }
+
+  function toneWords(x, y) {
+    const h = x < 38 ? "stiff" : x > 64 ? "human" : "neutral style";
+    const w = y < 38 ? "cold" : y > 64 ? "warm" : "neutral warmth";
+    return `${w}, ${h}`;
+  }
+
+  function existingToneNote() {
+    return kitaru.allNotes().find((a) => !a.selector?.node_id && /^Tone: /i.test(kitaru.annotationText(a))) || null;
+  }
+  function parseToneNote(text) {
+    const m = /human (\d+)%.*warmth (\d+)%/i.exec(text);
+    return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+  }
+
+  // Monotone chain convex hull for the 5+ dot tone cloud
+  function convexHull(pts) {
+    const sorted = [...pts].sort((a, b) => a.sx - b.sx || a.sy - b.sy);
+    const cross = (o, a, b) => (a.sx - o.sx) * (b.sy - o.sy) - (a.sy - o.sy) * (b.sx - o.sx);
+    const lo = [], hi = [];
+    for (const p of sorted) {
+      while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop();
+      lo.push(p);
+    }
+    for (let i = sorted.length - 1; i >= 0; i--) {
+      const p = sorted[i];
+      while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop();
+      hi.push(p);
+    }
+    lo.pop(); hi.pop();
+    return lo.concat(hi);
+  }
+
+  async function savePlacement(x, y) {
+    const view = kitaru.view;
+    if (!view) return;
+    const ticket = readTicket(view);
+    const inv = view.investigation;
+    const verdict = zoneVerdict(x, y);
+    placed.set(view.session.id, { x, y, words: currentWords, label: ticket.name.split(" ")[0], position: inv?.position ?? null, verdict });
+    drawMap(view);
+    if (!view.capabilities.can_write) return;
+    const text = `Tone: ${toneWords(x, y)} (human ${x}%, warmth ${y}%, ${currentWords} words)`;
+    const prev = existingToneNote();
+    try {
+      if (prev) await kitaru.edit(prev.id, text);
+      else await kitaru.note({ text });
+      if (inv) await kitaru.setVerdict(verdict);
+    } catch (error) {
+      kitaru.ui.toast(error.message, true);
+    }
+  }
+
+  function renderQueue(view) {
+    const nav = $("tm-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const head = el("div", "tm-q-head");
+    head.append(el("span", "tm-q-name", `Session ${inv.position + 1} of ${inv.sessions.length}`));
+    const ctrl = el("div", "tm-q-ctrl");
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    head.append(ctrl);
+
+    const bar = el("div", "tm-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `tm-q-seg${s.position === inv.position ? " tm-current" : ""}${s.verdict ? ` tm-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function drawMap(view) {
+    const svg = $("tm-svg");
+    svg.replaceChildren();
+    const add = (parent, tag, attrs, text) => {
+      const n = document.createElementNS(SVG, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      if (text != null) n.textContent = text;
+      parent.append(n);
+      return n;
+    };
+
+    const defs = add(svg, "defs", {});
+    const clip = add(defs, "clipPath", { id: "tm-clip" });
+    add(clip, "rect", { x: PAD, y: PAD, width: SPAN, height: SPAN, rx: 10 });
+
+    // Base square + soft shaded verdict zones clipped cleanly inside
+    add(svg, "rect", { x: PAD, y: PAD, width: SPAN, height: SPAN, rx: 10, fill: "color-mix(in srgb, var(--kv-bad) 5%, var(--kv-subtle))", stroke: "var(--kv-border)", "stroke-width": 1.3 });
+    const zones = add(svg, "g", { "clip-path": "url(#tm-clip)" });
+    const sx = toSvgX(72), sy = toSvgY(72);
+    add(zones, "circle", { cx: sx, cy: sy, r: (48 / 100) * SPAN, fill: "var(--kv-card)" });
+    add(zones, "circle", { cx: sx, cy: sy, r: (26 / 100) * SPAN, fill: "color-mix(in srgb, var(--kv-good) 11%, var(--kv-card))" });
+
+    // Subtle crosshairs
+    const mid = PAD + SPAN / 2;
+    add(svg, "line", { x1: PAD, y1: mid, x2: PAD + SPAN, y2: mid, stroke: "var(--kv-border)", "stroke-width": 1 });
+    add(svg, "line", { x1: mid, y1: PAD, x2: mid, y2: PAD + SPAN, stroke: "var(--kv-border)", "stroke-width": 1 });
+
+    // Plain corner words matching Stiff<->Human x Cold<->Warm
+    add(svg, "text", { x: PAD + 10, y: PAD + 18, fill: "var(--kv-ink-3)", "font-size": 11 }, "Scripted");
+    add(svg, "text", { x: PAD + SPAN - 10, y: PAD + 18, "text-anchor": "end", fill: "var(--kv-ink-3)", "font-size": 11 }, "Genuine");
+    add(svg, "text", { x: PAD + 10, y: PAD + SPAN - 10, fill: "var(--kv-ink-3)", "font-size": 11 }, "Robotic");
+    add(svg, "text", { x: PAD + SPAN - 10, y: PAD + SPAN - 10, "text-anchor": "end", fill: "var(--kv-ink-3)", "font-size": 11 }, "Blunt");
+
+    add(svg, "text", { x: mid, y: 18, "text-anchor": "middle", fill: "var(--kv-ink-2)", "font-size": 11, "font-weight": 600 }, "Warm");
+    add(svg, "text", { x: mid, y: SIZE - 10, "text-anchor": "middle", fill: "var(--kv-ink-2)", "font-size": 11, "font-weight": 600 }, "Cold");
+    add(svg, "text", { x: 14, y: mid + 4, "text-anchor": "middle", fill: "var(--kv-ink-2)", "font-size": 11, "font-weight": 600, transform: `rotate(-90 14 ${mid})` }, "Stiff");
+    add(svg, "text", { x: SIZE - 12, y: mid + 4, "text-anchor": "middle", fill: "var(--kv-ink-2)", "font-size": 11, "font-weight": 600, transform: `rotate(90 ${SIZE - 12} ${mid})` }, "Human");
+
+    // Soft tone cloud + average cross once 5+ replies are placed
+    if (placed.size >= 5) {
+      const pts = [...placed.values()].map((p) => ({ sx: toSvgX(p.x), sy: toSvgY(p.y) }));
+      const hull = convexHull(pts);
+      if (hull.length >= 3) {
+        add(svg, "polygon", {
+          points: hull.map((p) => `${p.sx.toFixed(1)},${p.sy.toFixed(1)}`).join(" "),
+          fill: "color-mix(in srgb, var(--kv-brand) 10%, transparent)",
+          stroke: "var(--kv-brand)",
+          "stroke-width": 1.2,
+          "stroke-linejoin": "round",
+          opacity: "0.6",
+        });
+      }
+      const avgX = pts.reduce((a, p) => a + p.sx, 0) / pts.length;
+      const avgY = pts.reduce((a, p) => a + p.sy, 0) / pts.length;
+      add(svg, "line", { x1: avgX - 6, y1: avgY, x2: avgX + 6, y2: avgY, stroke: "var(--kv-ink)", "stroke-width": 1.6 });
+      add(svg, "line", { x1: avgX, y1: avgY - 6, x2: avgX, y2: avgY + 6, stroke: "var(--kv-ink)", "stroke-width": 1.6 });
+    }
+
+    // Ghost dots from other visited sessions (names on hover only)
+    const curId = view.session.id;
+    for (const [sid, pt] of placed.entries()) {
+      if (sid === curId) continue;
+      const gx = toSvgX(pt.x), gy = toSvgY(pt.y);
+      const r = dotRadius(pt.words || 60);
+      const col = pt.verdict === "problematic" ? "var(--kv-bad)" : pt.verdict === "acceptable" ? "var(--kv-good)" : "var(--kv-warn)";
+      const g = add(svg, "g", { style: pt.position != null ? "cursor:pointer" : "" });
+      add(g, "circle", { cx: gx, cy: gy, r, fill: col, opacity: hoveredSid === sid ? "0.9" : "0.42", stroke: "var(--kv-card)", "stroke-width": 1.5 });
+      if (hoveredSid === sid) {
+        add(g, "text", { x: gx, y: gy - r - 5, "text-anchor": "middle", fill: "var(--kv-ink)", "font-size": 10.5, "font-weight": 650 }, `${pt.label} (${pt.words}w)`);
+      }
+      g.addEventListener("pointerenter", () => { hoveredSid = sid; drawMap(view); });
+      g.addEventListener("pointerleave", () => { if (hoveredSid === sid) { hoveredSid = null; drawMap(view); } });
+      if (pt.position != null) {
+        g.addEventListener("click", (e) => { e.stopPropagation(); kitaru.goTo(pt.position).catch((err) => kitaru.ui.toast(err.message, true)); });
+      }
+    }
+
+    // Active session pin or faint pointer ghost before first click
+    const cur = placed.get(curId);
+    if (cur) {
+      const px = toSvgX(cur.x), py = toSvgY(cur.y);
+      const r = dotRadius(cur.words || currentWords);
+      const col = cur.verdict === "problematic" ? "var(--kv-bad)" : cur.verdict === "acceptable" ? "var(--kv-good)" : "var(--kv-warn)";
+      add(svg, "circle", { cx: px, cy: py, r: r + 5, fill: col, opacity: "0.18" });
+      add(svg, "circle", { cx: px, cy: py, r, fill: col, stroke: "var(--kv-card)", "stroke-width": 2.2 });
+      $("tm-readout").replaceChildren(el("strong", "", `${toneWords(cur.x, cur.y)} · ${cur.verdict}`), el("span", "", `${placed.size} on map · size = words`));
+    } else {
+      if (hoverPt) {
+        add(svg, "circle", { cx: toSvgX(hoverPt.x), cy: toSvgY(hoverPt.y), r: dotRadius(currentWords), fill: "var(--kv-brand)", opacity: "0.28", "pointer-events": "none" });
+      }
+      $("tm-readout").replaceChildren(el("span", "", "Click the map to place this reply"), el("span", "", placed.size ? `${placed.size} on map · size = words` : "size = words"));
+    }
+  }
+
+  function pointerToCoords(event) {
+    const rect = $("tm-svg").getBoundingClientRect();
+    const sx = ((event.clientX - rect.left) / rect.width) * SIZE;
+    const sy = ((event.clientY - rect.top) / rect.height) * SIZE;
+    return { x: clamp(((sx - PAD) / SPAN) * 100), y: clamp(100 - ((sy - PAD) / SPAN) * 100) };
+  }
+
+  const svgEl = $("tm-svg");
+  svgEl.addEventListener("pointerdown", (e) => {
+    if (!kitaru.view) return;
+    dragging = true;
+    svgEl.setPointerCapture(e.pointerId);
+    const { x, y } = pointerToCoords(e);
+    const ticket = readTicket(kitaru.view);
+    const inv = kitaru.view.investigation;
+    placed.set(kitaru.view.session.id, { x, y, words: currentWords, label: ticket.name.split(" ")[0], position: inv?.position ?? null, verdict: zoneVerdict(x, y) });
+    drawMap(kitaru.view);
+  });
+  svgEl.addEventListener("pointermove", (e) => {
+    if (!kitaru.view) return;
+    const pt = pointerToCoords(e);
+    if (dragging) {
+      const cur = placed.get(kitaru.view.session.id);
+      if (cur) { cur.x = pt.x; cur.y = pt.y; cur.verdict = zoneVerdict(pt.x, pt.y); drawMap(kitaru.view); }
+    } else if (!placed.has(kitaru.view.session.id)) {
+      hoverPt = pt;
+      drawMap(kitaru.view);
+    }
+  });
+  svgEl.addEventListener("pointerleave", () => {
+    if (hoverPt && kitaru.view) { hoverPt = null; drawMap(kitaru.view); }
+  });
+  svgEl.addEventListener("pointerup", (e) => {
+    if (!dragging || !kitaru.view) return;
+    dragging = false;
+    const { x, y } = pointerToCoords(e);
+    savePlacement(x, y);
+  });
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("tm-note-input").disabled = !canWrite;
+    $("tm-note-save").disabled = !canWrite;
+    $("tm-compose").hidden = !canWrite;
+
+    const box = $("tm-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "tm-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "tm-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "tm-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "tm-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "tm-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("tm-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I mapped reply tone for session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in tone-map (${placed.size} replies plotted). Read saved notes with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("tm-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("tm-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("tm-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    hoverPt = null;
+    hoveredSid = null;
+    $("tm-note-input").value = "";
+    const ticket = readTicket(view);
+    const reply = readReply(view);
+    const out = view.session.outputs || {};
+    $("tm-title").textContent = ticket.subject;
+    $("tm-meta").textContent = [ticket.ticket, ticket.name, out.action ? `action: ${out.action}` : ""].filter(Boolean).join(" · ");
+    $("tm-cust-summary").textContent = `Show ${ticket.name}'s email`;
+    $("tm-cust-body").textContent = ticket.body;
+    $("tm-cust-det").open = false;
+
+    if (reply) {
+      kitaru.renderText($("tm-rep-body"), { text: reply.text, nodeId: reply.nodeId, path: reply.path });
+      currentWords = reply.text.trim().split(/\s+/).filter(Boolean).length;
+      const sorry = (reply.text.match(/\bsorry|apolog/gi) || []).length;
+      $("tm-rep-stats").replaceChildren(el("span", "", `${currentWords} words`), el("span", "", `${sorry} apolog${sorry === 1 ? "y" : "ies"}`));
+    } else {
+      currentWords = 40;
+      $("tm-rep-body").textContent = "No reply recorded.";
+      $("tm-rep-stats").replaceChildren();
+    }
+
+    const saved = existingToneNote();
+    if (saved) {
+      const pt = parseToneNote(kitaru.annotationText(saved));
+      if (pt) {
+        const inv = view.investigation;
+        placed.set(view.session.id, { ...pt, words: currentWords, label: ticket.name.split(" ")[0], position: inv?.position ?? null, verdict: zoneVerdict(pt.x, pt.y) });
+      }
+    }
+    refresh(view);
+  }
+  function refresh(view) {
+    renderQueue(view);
+    drawMap(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+  });
+  $("tm-cust-det").addEventListener("toggle", () => kitaru.reportSize());
+  $("tm-note-save").addEventListener("click", saveSessionNote);
+  $("tm-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

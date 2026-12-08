@@ -54,11 +54,22 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 | [`said-versus-did`](viewers/said-versus-did.html) | Single session | Places reply claims on the left and tool receipts on the right, joined by SVG lines, with a **Full conversation** tab for the chronological trace. Click **Flag claim** to save a span note on those exact characters. |
 | [`policy-ruler`](viewers/policy-ruler.html) | Single session | Plots days since delivery against the return window and refund amount against the approval limit on SVG rulers, plus rule tiles for duplicate refunds, final sale, and reply privacy leaks. |
 | [`what-the-model-saw`](viewers/what-the-model-saw.html) | Single session | Switches across each LLM call tab to freeze the exact prompt in front of the model, badge tool results added since the prior call, and lock away later steps that had not happened yet. |
+| [`tool-choice-swipe`](viewers/tool-choice-swipe.html) | Single session + queue memory | Physical swipe deck for rapid tool-choice triage (`A`/`S`/`D` or drag left/right). Swiping wrong lets you tap what the agent should have called instead, stacking discarded cards into left and right piles across the queue. |
+| [`predict-the-next-step`](viewers/predict-the-next-step.html) | Single session + queue memory | Vertical timeline with upcoming steps hidden as `?` slots. Guess the next move with keys `1`–`7`; expected moves advance automatically while surprises pause for a one-click note and build a visual surprise strip. |
 
 ### Judge tone and wording
 
 | Viewer | Data | What it does |
 | --- | --- | --- |
 | [`customers-chair`](viewers/customers-chair.html) | Single session + queue memory | Shows only the customer email and the agent's reply, with internal steps folded away. Rate the reply with one of five faces, paint phrases that grate or land well, and after five ratings see what the low-rated replies have in common. |
+| [`tone-map`](viewers/tone-map.html) | Single session + queue memory | Place each reply on a 2D square (`Stiff`↔`Human` by `Cold`↔`Warm`) with dot size scaled to word count. Clicking saves the tone note, infers the verdict from the zone, and draws a tone cloud plus average crosshair after five placements. |
+| [`red-pen-wall`](viewers/red-pen-wall.html) | Single session + queue memory | Proofreader's sheet with the red pen already in your hand: drag across words to save span notes immediately (`R` red, `G` green). Offending phrases drop onto a newspaper-clipping wall sized by how often they recur. |
+| [`rewrite-it`](viewers/rewrite-it.html) | Single session | Borderless editorial page for rewriting the reply into what you would actually send, paired with a DNA edit strip and live word-level tracked changes (auto-saves as you pause, `Esc` reverts). |
+
+### Compare and patterns
+
+| Viewer | Data | What it does |
+| --- | --- | --- |
+| [`failure-bingo`](viewers/failure-bingo.html) | Single session + queue memory | Printed 4×4 `Failure Bingo` card stamped with a giant bingo dauber cursor and translucent red ink marks (plus a `+ New failure mode` square) beside a saturation meter tracking how many new failure types each visited session uncovers. |
 
 More viewers coming across all five categories: **See the run**, **Find bugs**, **Judge tone and wording**, **Compare and patterns**, and **Calibrate judges and build checks**.

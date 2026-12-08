@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Red pen wall</title>
+<!--
+  Red pen wall: a proofreader's sheet with the red pen already in your hand.
+  Drag across words in the reply to mark them immediately (red by default,
+  hold Shift or press G for green). Every phrase marked red drops onto the
+  Wall below as a clipping whose type size grows as the phrase recurs.
+-->
+<style>
+.rp-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.rp-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.rp-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rp-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.rp-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rp-q-bar { display: grid; gap: 4px; }
+.rp-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.rp-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.rp-q-seg:hover i { transform: scaleY(1.4); }
+.rp-q-seg.rp-v-acceptable i { background: var(--kv-good); }
+.rp-q-seg.rp-v-uncertain i { background: var(--kv-warn); }
+.rp-q-seg.rp-v-problematic i { background: var(--kv-bad); }
+.rp-q-seg.rp-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.rp { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .rp { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.rp-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.rp-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+.rp-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rp-head { display: flex; flex-direction: column; gap: 2px; }
+.rp-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.rp-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+
+.rp-pens { display: inline-flex; border: 1px solid var(--kv-border); border-radius: 999px; padding: 2px; background: var(--kv-subtle); gap: 2px; }
+.rp-pen { border: 0; border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 600; background: transparent; color: var(--kv-ink-3); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.rp-pen i { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
+.rp-pen-red i { background: var(--kv-bad); }
+.rp-pen-green i { background: var(--kv-good); }
+.rp-pen.rp-on-red { background: var(--kv-card); color: var(--kv-bad); box-shadow: 0 1px 2px color-mix(in srgb, var(--kv-ink) 8%, transparent); }
+.rp-pen.rp-on-green { background: var(--kv-card); color: var(--kv-good); box-shadow: 0 1px 2px color-mix(in srgb, var(--kv-ink) 8%, transparent); }
+
+/* Printed proofreader's sheet with thin legal-pad margin rule */
+.rp-sheet { position: relative; border: 1px solid var(--kv-border); border-radius: 4px; background: var(--kv-card); padding: 20px 24px 22px 46px; box-shadow: 0 2px 8px color-mix(in srgb, var(--kv-ink) 5%, transparent); }
+.rp-sheet::before { content: ""; position: absolute; top: 0; bottom: 0; left: 30px; width: 1px; background: color-mix(in srgb, var(--kv-bad) 32%, transparent); pointer-events: none; }
+.rp-sheet-meta { font-size: 11.5px; color: var(--kv-ink-3); margin-bottom: 10px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.rp-reply { font-family: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif; font-size: 16px; line-height: 1.85; color: var(--kv-ink); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.rp-sheet.rp-mode-red .rp-reply::selection { background: color-mix(in srgb, var(--kv-bad) 22%, transparent); }
+.rp-sheet.rp-mode-green .rp-reply::selection { background: color-mix(in srgb, var(--kv-good) 24%, transparent); }
+
+/* Hand-drawn red wavy strike/underline and green proofreader highlight */
+.rp-reply .kv-note.rp-bad {
+  background: color-mix(in srgb, var(--kv-bad) 12%, transparent);
+  text-decoration: underline wavy var(--kv-bad);
+  text-decoration-thickness: 1.8px;
+  text-underline-offset: 4px;
+  border-radius: 2px;
+}
+.rp-reply .kv-note.rp-good {
+  background: color-mix(in srgb, var(--kv-good) 18%, transparent);
+  border-bottom: 1.5px solid var(--kv-good);
+  border-radius: 2px;
+}
+.rp-reply .kv-note.rp-pulse {
+  outline: 2px solid var(--kv-bad);
+  outline-offset: 2px;
+}
+
+.rp-cust-det > summary { cursor: pointer; font-size: 12px; color: var(--kv-ink-3); }
+.rp-cust-body { font-size: 13px; line-height: 1.5; color: var(--kv-ink-2); padding-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The Wall: newspaper-clipping slips sized by recurrence */
+.rp-wall { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.rp-wall-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.rp-slips { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: center; padding: 14px; border-radius: 8px; background: var(--kv-subtle); border: 1px solid var(--kv-border); }
+.rp-slip { position: relative; border: 1px solid color-mix(in srgb, var(--kv-bad) 35%, var(--kv-border)); background: var(--kv-card); color: var(--kv-ink); padding: 6px 12px; border-radius: 2px; font-family: Georgia, "Iowan Old Style", serif; line-height: 1.25; cursor: pointer; box-shadow: 0 2px 5px color-mix(in srgb, var(--kv-ink) 7%, transparent); transition: transform 140ms ease, border-color 140ms ease; animation: rp-drop 220ms ease-out; }
+.rp-slip:hover { border-color: var(--kv-bad); z-index: 2; }
+.rp-slip-cnt { position: absolute; top: -8px; right: -8px; padding: 1px 6px; border-radius: 999px; background: var(--kv-bad); color: #fff; font: 10px/1.3 var(--kv-mono); font-weight: 700; }
+@keyframes rp-drop { from { opacity: 0; transform: translateY(-6px) scale(0.96); } to { opacity: 1; } }
+
+.rp-compose { display: flex; flex-direction: column; gap: 6px; }
+.rp-compose textarea { min-height: 76px; resize: vertical; }
+.rp-notes { display: flex; flex-direction: column; gap: 8px; }
+.rp-notes:empty { display: none; }
+.rp-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.rp-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.rp-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.rp-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rp-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.rp-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="rp-wrap">
+  <nav class="rp-queue" id="rp-queue" hidden></nav>
+  <div class="rp">
+    <main class="rp-main">
+      <div class="rp-head-row">
+        <header class="rp-head"><h1 id="rp-title"></h1><div class="rp-meta" id="rp-meta"></div></header>
+        <div class="rp-pens" id="rp-pens">
+          <button class="rp-pen rp-pen-red rp-on-red" data-pen="red"><i></i>Red pen (R)</button>
+          <button class="rp-pen rp-pen-green" data-pen="green"><i></i>Green pen (G)</button>
+        </div>
+      </div>
+
+      <section class="rp-sheet rp-mode-red" id="rp-sheet">
+        <div class="rp-sheet-meta">
+          <span id="rp-sheet-who">Agent reply</span>
+          <span>Drag across words to mark</span>
+        </div>
+        <div class="rp-reply" id="rp-reply"></div>
+      </section>
+
+      <details class="rp-cust-det" id="rp-cust-det">
+        <summary id="rp-cust-summary">Show customer email</summary>
+        <div class="rp-cust-body" id="rp-cust-body"></div>
+      </details>
+
+      <section class="rp-wall" id="rp-wall" hidden></section>
+    </main>
+    <aside class="rp-side">
+      <section class="rp-compose" id="rp-compose">
+        <label class="kv-label" for="rp-note-input">Session note</label>
+        <textarea class="kv-input" id="rp-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="rp-note-save">Save note</button></div>
+      </section>
+      <section class="rp-notes" id="rp-notes"></section>
+      <div class="rp-foot" id="rp-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const selected = kitaru.sessionText("output");
+    if (selected) return { ...selected, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  const normalize = (s) => s.toLowerCase().replace(/^[\s"'.,!?;:()]+|[\s"'.,!?;:()]+$/g, "").replace(/\s+/g, " ");
+  const tiltFor = (s) => {
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return (((Math.abs(h) % 9) - 4) * 0.5).toFixed(1);
+  };
+
+  // Queue-wide wall: normalized -> { display, hits: Map<annId, { sessionLabel, position, sessionId }> }
+  const wallMap = new Map();
+  let pen = "red"; // "red" | "green"
+  let editingId = null;
+
+  function setPen(next) {
+    pen = next;
+    $("rp-sheet").classList.toggle("rp-mode-red", pen === "red");
+    $("rp-sheet").classList.toggle("rp-mode-green", pen === "green");
+    document.querySelectorAll("#rp-pens .rp-pen").forEach((b) => {
+      b.classList.remove("rp-on-red", "rp-on-green");
+      if (b.dataset.pen === pen) b.classList.add(pen === "red" ? "rp-on-red" : "rp-on-green");
+    });
+  }
+
+  function syncWallFromView(view) {
+    const ticket = readTicket(view);
+    const inv = view.investigation;
+    const pos = inv?.position ?? null;
+    const sessionLabel = `${ticket.name.split(" ")[0]}${ticket.ticket ? ` (${ticket.ticket})` : ""}`;
+    for (const a of kitaru.allNotes()) {
+      const txt = kitaru.annotationText(a).trim();
+      if (!/^grates$/i.test(txt)) continue;
+      const quote = kitaru.quoteOf(a);
+      if (!quote) continue;
+      const key = normalize(quote);
+      if (!key) continue;
+      if (!wallMap.has(key)) wallMap.set(key, { display: quote.trim(), hits: new Map() });
+      wallMap.get(key).hits.set(a.id, { sessionLabel, position: pos, sessionId: view.session.id });
+    }
+  }
+
+  function paintMarks() {
+    for (const mark of $("rp-reply").querySelectorAll(".kv-note")) {
+      const ids = (mark.dataset.kvNote || "").split(/\s+/).filter(Boolean);
+      const notes = ids.map((id) => kitaru.allNotes().find((a) => a.id === id)).filter(Boolean);
+      const isBad = notes.some((a) => /^grates$/i.test(kitaru.annotationText(a).trim()));
+      const isGood = notes.some((a) => /^works$/i.test(kitaru.annotationText(a).trim()));
+      mark.classList.toggle("rp-bad", isBad);
+      mark.classList.toggle("rp-good", !isBad && isGood);
+    }
+  }
+
+  function renderQueue(view) {
+    const nav = $("rp-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const head = el("div", "rp-q-head");
+    head.append(el("span", "rp-q-name", `Session ${inv.position + 1} of ${inv.sessions.length}`));
+    const ctrl = el("div", "rp-q-ctrl");
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    head.append(ctrl);
+
+    const bar = el("div", "rp-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `rp-q-seg${s.position === inv.position ? " rp-current" : ""}${s.verdict ? ` rp-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function renderWall(view) {
+    const box = $("rp-wall");
+    if (!wallMap.size) { box.hidden = true; box.replaceChildren(); return; }
+    box.hidden = false;
+
+    const entries = [...wallMap.entries()].sort((a, b) => b[1].hits.size - a[1].hits.size);
+    const head = el("div", "rp-wall-head");
+    head.append(el("span", "kv-label", `Red pen wall · ${entries.length} phrase${entries.length === 1 ? "" : "s"}`));
+    const send = el("button", "kv-link", "Send wall to assistant");
+    send.addEventListener("click", () => {
+      const lines = entries.map(([, v]) => `- "${v.display}" (×${v.hits.size})`).join("\n");
+      kitaru.tellAssistant(`Here are the phrases I red-penned across this review queue:\n${lines}\n\nTurn the recurring ones into a prompt edit or check.`);
+    });
+    head.append(send);
+
+    const slips = el("div", "rp-slips");
+    for (const [key, item] of entries) {
+      const count = item.hits.size;
+      const size = Math.min(28, 13 + (count - 1) * 4.5);
+      const slip = el("button", "rp-slip", `"${item.display}"`);
+      slip.style.fontSize = `${size}px`;
+      slip.style.transform = `rotate(${tiltFor(key)}deg)`;
+      const sessions = [...new Set([...item.hits.values()].map((h) => h.sessionLabel))];
+      slip.title = `Seen in: ${sessions.join(", ")}`;
+      if (count > 1) slip.append(el("span", "rp-slip-cnt", `×${count}`));
+      slip.addEventListener("click", () => {
+        // Highlight in current reply if present, otherwise jump to the first session where it appeared
+        const marks = [...$("rp-reply").querySelectorAll(".kv-note.rp-bad")].filter((m) => normalize(m.textContent || "") === key);
+        if (marks.length) {
+          marks.forEach((m) => { m.classList.add("rp-pulse"); setTimeout(() => m.classList.remove("rp-pulse"), 900); });
+          marks[0].scrollIntoView({ behavior: "smooth", block: "center" });
+        } else {
+          const first = [...item.hits.values()].find((h) => h.position != null);
+          if (first) kitaru.goTo(first.position).catch((e) => kitaru.ui.toast(e.message, true));
+        }
+      });
+      slips.append(slip);
+    }
+
+    box.replaceChildren(head, slips);
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("rp-note-input").disabled = !canWrite;
+    $("rp-note-save").disabled = !canWrite;
+    $("rp-compose").hidden = !canWrite;
+
+    const box = $("rp-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "rp-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "rp-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "reply"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "rp-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "rp-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "rp-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("rp-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I marked phrases in session ${view.session.name || `#${view.session.number}`} (${view.session.id}) in red-pen-wall and saved ${notes.length} notes. Read them with kitaru_review_read.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  // Pen-in-hand direct drag-to-mark using whichever pen is active (R or G)
+  $("rp-reply").addEventListener("mouseup", async () => {
+    if (!kitaru.view?.capabilities.can_write) return;
+    const sel = kitaru.selection();
+    if (!sel || !sel.selector?.span) return;
+    const text = (window.getSelection()?.toString() || "").trim();
+    if (text.length < 2) return;
+    const label = pen === "red" ? "Grates" : "Works";
+    window.getSelection()?.removeAllRanges();
+    try {
+      await kitaru.note({
+        selector: sel.selector,
+        quote: sel.quote,
+        text: label,
+      });
+    } catch (error) {
+      kitaru.ui.toast(error.message, true);
+    }
+  });
+
+  async function saveSessionNote() {
+    const input = $("rp-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("rp-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("rp-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    $("rp-note-input").value = "";
+    const ticket = readTicket(view);
+    const reply = readReply(view);
+    const out = view.session.outputs || {};
+    $("rp-title").textContent = ticket.subject;
+    $("rp-meta").textContent = [ticket.ticket, ticket.name, out.action ? `action: ${out.action}` : ""].filter(Boolean).join(" · ");
+    $("rp-sheet-who").textContent = `Reply to ${ticket.name}`;
+    $("rp-cust-summary").textContent = `Show ${ticket.name}'s email`;
+    $("rp-cust-body").textContent = ticket.body;
+    $("rp-cust-det").open = false;
+
+    if (reply) kitaru.renderText($("rp-reply"), { text: reply.text, nodeId: reply.nodeId, path: reply.path });
+    else $("rp-reply").textContent = "No reply recorded.";
+    refresh(view);
+  }
+  function refresh(view) {
+    renderQueue(view);
+    syncWallFromView(view);
+    paintMarks();
+    renderWall(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+
+  document.querySelectorAll("#rp-pens .rp-pen").forEach((b) => b.addEventListener("click", () => setPen(b.dataset.pen)));
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    const k = event.key.toLowerCase();
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+    else if (k === "r") setPen("red");
+    else if (k === "g") setPen("green");
+  });
+  $("rp-cust-det").addEventListener("toggle", () => kitaru.reportSize());
+  $("rp-note-save").addEventListener("click", saveSessionNote);
+  $("rp-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>

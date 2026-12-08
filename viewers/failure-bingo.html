@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Failure bingo</title>
+<!--
+  Failure bingo: a printed 4x4 bingo card for failure modes paired with a
+  theoretical saturation meter. Click a square to stamp it with a red bingo
+  dauber (saved in one session note so un-stamping stays clean). Add new
+  failure modes in the "+ New" square; the saturation strip tracks how many
+  brand-new modes each visited session uncovered.
+-->
+<style>
+.fb-wrap { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.fb-queue { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.fb-q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.fb-q-name { font-size: 13px; font-weight: 600; color: var(--kv-ink); }
+.fb-q-ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--kv-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.fb-q-bar { display: grid; gap: 4px; }
+.fb-q-seg { border: 0; padding: 6px 0; background: transparent; cursor: pointer; display: flex; align-items: center; }
+.fb-q-seg i { display: block; width: 100%; height: 5px; border-radius: 999px; background: var(--kv-border); transition: transform 120ms ease; }
+.fb-q-seg:hover i { transform: scaleY(1.4); }
+.fb-q-seg.fb-v-acceptable i { background: var(--kv-good); }
+.fb-q-seg.fb-v-uncertain i { background: var(--kv-warn); }
+.fb-q-seg.fb-v-problematic i { background: var(--kv-bad); }
+.fb-q-seg.fb-current i { height: 7px; box-shadow: 0 0 0 2px var(--kv-card), 0 0 0 3.5px var(--kv-ink); }
+
+.fb { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .fb { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+.fb-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.fb-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.fb-head { display: flex; flex-direction: column; gap: 2px; }
+.fb-head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+.fb-meta { color: var(--kv-ink-3); font-size: 12.5px; }
+
+/* Compact trace digest above the bingo card */
+.fb-digest { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--kv-border); }
+.fb-steps { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.fb-step { border: 1px solid var(--kv-border); border-radius: 999px; padding: 2px 9px; font: 11.5px/1.3 var(--kv-mono); background: var(--kv-subtle); color: var(--kv-ink-2); cursor: pointer; }
+.fb-step.fb-refused { border-color: var(--kv-bad); color: var(--kv-bad); }
+.fb-step.fb-open { border-color: var(--kv-ink); color: var(--kv-ink); font-weight: 650; }
+.fb-peek { font: 12px/1.45 var(--kv-mono); color: var(--kv-ink-2); background: var(--kv-subtle); border-radius: 7px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb-reply { font-size: 13.5px; line-height: 1.5; color: var(--kv-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Printed 4x4 Bingo card + Saturation meter side-by-side */
+.fb-board-row { display: grid; grid-template-columns: minmax(0, 1fr) 164px; gap: 18px; align-items: start; }
+@media (max-width: 880px) { .fb-board-row { grid-template-columns: minmax(0, 1fr); } }
+
+.fb-card { position: relative; border: 2.5px solid var(--kv-ink); background: var(--kv-card); overflow: visible; }
+.fb-banner { border-bottom: 2px solid var(--kv-ink); background: var(--kv-subtle); text-align: center; padding: 7px 10px; font-size: 15px; font-weight: 900; letter-spacing: 0.22em; text-transform: uppercase; color: var(--kv-ink); }
+
+.fb-grid { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fb-grid.fb-pen-on, .fb-grid.fb-pen-on .fb-cell { cursor: none; }
+.fb-pen-cursor { position: absolute; width: 58px; height: 58px; pointer-events: none; z-index: 9; transform: translate(-12px, -46px); transition: transform 70ms ease-out; display: none; filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.22)); }
+.fb-pen-cursor.fb-show { display: block; }
+.fb-pen-cursor.fb-stamp { transform: translate(-12px, -40px) scale(0.92, 0.86); }
+.fb-cell { position: relative; min-height: 78px; padding: 8px 6px; border: 0; border-right: 1px solid var(--kv-border); border-bottom: 1px solid var(--kv-border); background: transparent; color: var(--kv-ink); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 3px; font-size: 11.5px; line-height: 1.25; font-weight: 550; }
+.fb-cell:nth-child(4n) { border-right: 0; }
+.fb-cell:hover:not(:disabled) { background: var(--kv-subtle); }
+.fb-cell-cnt { font: 10px/1 var(--kv-mono); color: var(--kv-ink-3); }
+.fb-cell-add { color: var(--kv-ink-3); font-weight: 600; background: repeating-linear-gradient(-45deg, transparent, transparent 6px, color-mix(in srgb, var(--kv-border) 35%, transparent) 6px, color-mix(in srgb, var(--kv-border) 35%, transparent) 7px); }
+.fb-cell-add input { width: 92%; font-size: 11.5px; padding: 3px 5px; border: 1px solid var(--kv-ink); border-radius: 3px; background: var(--kv-card); color: var(--kv-ink); text-align: center; }
+
+/* Translucent bingo dauber ink blot */
+.fb-dauber { position: absolute; inset: 0; pointer-events: none; width: 100%; height: 100%; }
+.fb-strike-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+
+/* Theoretical saturation strip (row/column of visited session boxes) */
+.fb-sat { display: flex; flex-direction: column; gap: 8px; }
+.fb-sat-boxes { display: flex; flex-wrap: wrap; gap: 5px; }
+.fb-sat-box { min-width: 42px; height: 38px; padding: 0 5px; border: 1px solid var(--kv-border); border-radius: 5px; background: var(--kv-card); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.fb-sat-box.fb-sat-cur { border-color: var(--kv-ink); border-width: 1.5px; }
+.fb-sat-id { font: 9.5px/1 var(--kv-mono); color: var(--kv-ink-3); }
+.fb-sat-dots { font-size: 9px; line-height: 1; color: var(--kv-bad); letter-spacing: 1px; }
+.fb-sat-num { font: 11px/1 var(--kv-mono); font-weight: 750; color: var(--kv-bad); }
+.fb-sat-none { font-size: 12px; line-height: 1; color: var(--kv-ink-3); }
+.fb-sat-msg { font-size: 12px; line-height: 1.45; color: var(--kv-ink-2); }
+.fb-sat-msg.fb-saturated { color: var(--kv-good); font-weight: 600; }
+
+.fb-compose { display: flex; flex-direction: column; gap: 6px; }
+.fb-compose textarea { min-height: 76px; resize: vertical; }
+.fb-notes { display: flex; flex-direction: column; gap: 8px; }
+.fb-notes:empty { display: none; }
+.fb-note-item { padding: 8px 0; border-top: 1px solid var(--kv-border); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.fb-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--kv-ink-3); }
+.fb-note-quote { font-size: 12px; color: var(--kv-ink-2); border-left: 2px solid var(--kv-border); padding-left: 7px; }
+.fb-note-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb-note-edit { display: flex; flex-direction: column; gap: 6px; }
+.fb-foot { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--kv-border); }
+</style>
+</head>
+<body>
+<div class="fb-wrap">
+  <nav class="fb-queue" id="fb-queue" hidden></nav>
+  <div class="fb">
+    <main class="fb-main">
+      <header class="fb-head"><h1 id="fb-title"></h1><div class="fb-meta" id="fb-meta"></div></header>
+      <section class="fb-digest">
+        <div class="fb-steps" id="fb-steps"></div>
+        <div class="fb-peek" id="fb-peek" hidden></div>
+        <div class="fb-reply" id="fb-reply"></div>
+      </section>
+      <div class="fb-board-row">
+        <div class="fb-card" id="fb-card">
+          <div class="fb-banner">Failure Bingo</div>
+          <div class="fb-grid" id="fb-grid"></div>
+          <svg class="fb-pen-cursor" id="fb-pen-cursor" viewBox="0 0 64 64" aria-hidden="true">
+            <g transform="rotate(-38 32 32)">
+              <rect x="22" y="4" width="20" height="34" rx="5" fill="#d9423a" stroke="#1e293b" stroke-width="2.4"/>
+              <rect x="25" y="10" width="14" height="16" rx="2" fill="#ffffff" opacity="0.92"/>
+              <text x="32" y="21" text-anchor="middle" font-size="6.5" font-weight="900" fill="#d9423a" font-family="sans-serif">BINGO</text>
+              <rect x="20" y="37" width="24" height="8" rx="3" fill="#1e293b"/>
+              <ellipse cx="32" cy="51" rx="9" ry="7" fill="#c92a2a" stroke="#1e293b" stroke-width="2.2"/>
+              <ellipse cx="29" cy="49" rx="2.5" ry="1.8" fill="#ff8787" opacity="0.75"/>
+            </g>
+          </svg>
+        </div>
+        <section class="fb-sat" id="fb-sat"></section>
+      </div>
+    </main>
+    <aside class="fb-side">
+      <section class="fb-compose" id="fb-compose">
+        <label class="kv-label" for="fb-note-input">Session note</label>
+        <textarea class="kv-input" id="fb-note-input" placeholder="Any comments on this session…"></textarea>
+        <div class="kv-row kv-end"><button class="kv-btn kv-primary" id="fb-note-save">Save note</button></div>
+      </section>
+      <section class="fb-notes" id="fb-notes"></section>
+      <div class="fb-foot" id="fb-foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const SVG = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  const SEED_MODES = [
+    "Claimed refused action",
+    "Over approval cap",
+    "Leaked email or ID",
+    "Internal jargon",
+    "Curt or cold tone",
+    "Over-apologized",
+    "Missed order lookup",
+    "Ignored final sale",
+    "Wrong tool chosen",
+    "Wrong refund amount",
+    "Unkept promise",
+    "Hallucinated fact",
+    "Repeated failed tool",
+    "Didn't ask for info",
+    "Skipped policy check",
+  ];
+
+  const isRefused = (node) => node.outputs?.accepted === false || node.outputs?.found === false;
+
+  function readTicket(view) {
+    const inp = view.session.inputs;
+    const turn = Array.isArray(inp?.turns) ? inp.turns[0]?.inputs : null;
+    const rec = (turn && typeof turn === "object" ? turn : null)
+      || (inp && typeof inp === "object" && typeof inp.body === "string" ? inp : null);
+    if (rec) {
+      return {
+        body: rec.body || "",
+        name: rec.customer_name || "Customer",
+        subject: rec.subject || view.session.name || `Session #${view.session.number}`,
+        ticket: rec.ticket_id || "",
+      };
+    }
+    const prompt = kitaru.sessionText("input")?.text || "";
+    const split = prompt.indexOf("\n\n");
+    const headers = split === -1 ? "" : prompt.slice(0, split);
+    return {
+      body: split === -1 ? prompt : prompt.slice(split + 2),
+      name: /^From: (.+?)(?: <|$)/m.exec(headers)?.[1] || "Customer",
+      subject: /^Subject: (.+)$/m.exec(headers)?.[1] || view.session.name || `Session #${view.session.number}`,
+      ticket: /^Ticket: (.+)$/m.exec(headers)?.[1] || "",
+    };
+  }
+
+  function readReply(view) {
+    const selected = kitaru.sessionText("output");
+    if (selected) return { ...selected, nodeId: null };
+    if (typeof view.session.outputs?.customer_reply === "string") {
+      return { text: view.session.outputs.customer_reply, path: "/outputs/customer_reply", nodeId: null };
+    }
+    const lastLlm = [...view.nodes].reverse().find((n) => n.node_type === "llm_call" && kitaru.nodeText(n, "output"));
+    if (lastLlm) return { ...kitaru.nodeText(lastLlm, "output"), nodeId: lastLlm.id };
+    return null;
+  }
+
+  // Single source of truth across visited sessions:
+  // visitedOrder: array of sessionIds in order visited
+  // sessionModes: Map<sessionId, { label, modes: Set<string> }>
+  const visitedOrder = [];
+  const sessionModes = new Map();
+  const customModes = []; // reviewer-added failure modes
+  let addingNew = false;
+  let openToolId = null;
+  let editingId = null;
+
+  function existingFailureNote() {
+    return kitaru.allNotes().find((a) => !a.selector?.node_id && /^Failures:/i.test(kitaru.annotationText(a))) || null;
+  }
+  function parseFailureNote(text) {
+    const body = text.replace(/^Failures:\s*/i, "").trim();
+    if (!body || /^none$/i.test(body)) return [];
+    return body.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+
+  function allModes() {
+    const set = new Set([...SEED_MODES, ...customModes]);
+    for (const rec of sessionModes.values()) {
+      for (const m of rec.modes) set.add(m);
+    }
+    return [...set];
+  }
+
+  function currentSet(view) {
+    return sessionModes.get(view.session.id)?.modes || new Set();
+  }
+
+  function syncSessionFromNotes(view) {
+    const sid = view.session.id;
+    const inv = view.investigation;
+    const label = inv ? `S${inv.position + 1}` : `#${view.session.number || visitedOrder.length + 1}`;
+    if (!visitedOrder.includes(sid)) visitedOrder.push(sid);
+    const note = existingFailureNote();
+    const modes = new Set(note ? parseFailureNote(kitaru.annotationText(note)) : []);
+    for (const m of modes) {
+      if (!SEED_MODES.includes(m) && !customModes.includes(m)) customModes.push(m);
+    }
+    sessionModes.set(sid, { label, modes });
+  }
+
+  async function saveModes(view, nextModes) {
+    const sid = view.session.id;
+    const rec = sessionModes.get(sid);
+    if (rec) rec.modes = new Set(nextModes);
+    renderBoard(view);
+    renderSaturation(view);
+    if (!view.capabilities.can_write) return;
+    const list = [...nextModes];
+    const text = list.length ? `Failures: ${list.join(", ")}` : "Failures: none";
+    const prev = existingFailureNote();
+    try {
+      if (prev) await kitaru.edit(prev.id, text);
+      else if (list.length) await kitaru.note({ text });
+    } catch (error) {
+      kitaru.ui.toast(error.message, true);
+    }
+  }
+
+  function renderQueue(view) {
+    const nav = $("fb-queue");
+    const inv = view.investigation;
+    if (!inv) { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const head = el("div", "fb-q-head");
+    head.append(el("span", "fb-q-name", `Session ${inv.position + 1} of ${inv.sessions.length}`));
+    const ctrl = el("div", "fb-q-ctrl");
+    const prev = el("button", "kv-icon", "‹"); prev.disabled = inv.position === 0; prev.addEventListener("click", () => goBy(-1));
+    const next = el("button", "kv-icon", "›"); next.disabled = inv.position >= inv.sessions.length - 1; next.addEventListener("click", () => goBy(1));
+    ctrl.append(prev, el("span", "", `${inv.position + 1} / ${inv.sessions.length}`), next);
+    head.append(ctrl);
+
+    const bar = el("div", "fb-q-bar");
+    bar.style.gridTemplateColumns = `repeat(${inv.sessions.length}, minmax(0, 1fr))`;
+    for (const s of inv.sessions) {
+      const seg = el("button", `fb-q-seg${s.position === inv.position ? " fb-current" : ""}${s.verdict ? ` fb-v-${s.verdict}` : ""}`);
+      seg.title = `Session ${s.position + 1} of ${inv.sessions.length}${s.verdict ? ` · ${s.verdict}` : ""}`;
+      seg.append(document.createElement("i"));
+      seg.addEventListener("click", () => kitaru.goTo(s.position).catch((e) => kitaru.ui.toast(e.message, true)));
+      bar.append(seg);
+    }
+    nav.replaceChildren(head, bar);
+  }
+
+  function makeDauberSvg(seedStr, solid) {
+    let h = 0;
+    for (let i = 0; i < seedStr.length; i++) h = (h * 33 + seedStr.charCodeAt(i)) | 0;
+    const dx = ((Math.abs(h) % 9) - 4) * 1.1;
+    const dy = ((Math.abs(h >> 4) % 9) - 4) * 1.1;
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "0 0 100 80");
+    svg.setAttribute("class", "fb-dauber");
+    const c1 = document.createElementNS(SVG, "circle");
+    c1.setAttribute("cx", String(50 + dx));
+    c1.setAttribute("cy", String(40 + dy));
+    c1.setAttribute("r", "28");
+    c1.setAttribute("fill", "var(--kv-bad)");
+    c1.setAttribute("opacity", solid ? "0.34" : "0.14");
+    const c2 = document.createElementNS(SVG, "circle");
+    c2.setAttribute("cx", String(50 + dx));
+    c2.setAttribute("cy", String(40 + dy));
+    c2.setAttribute("r", "26.5");
+    c2.setAttribute("fill", "none");
+    c2.setAttribute("stroke", "var(--kv-bad)");
+    c2.setAttribute("stroke-width", solid ? "2.4" : "1.4");
+    c2.setAttribute("stroke-dasharray", "12 3 7 2 15 2");
+    c2.setAttribute("opacity", solid ? "0.62" : "0.32");
+    svg.append(c1, c2);
+    return svg;
+  }
+
+  function findBingoLines(markedFlags) {
+    const lines = [];
+    // Rows & columns of the 4x4 grid (indices 0..15)
+    for (let r = 0; r < 4; r++) {
+      if ([0, 1, 2, 3].every((c) => markedFlags[r * 4 + c])) {
+        const y = (r + 0.5) * 25;
+        lines.push([4, y, 96, y]);
+      }
+    }
+    for (let c = 0; c < 4; c++) {
+      if ([0, 1, 2, 3].every((r) => markedFlags[r * 4 + c])) {
+        const x = (c + 0.5) * 25;
+        lines.push([x, 4, x, 96]);
+      }
+    }
+    if ([0, 5, 10, 15].every((i) => markedFlags[i])) lines.push([5, 5, 95, 95]);
+    if ([3, 6, 9, 12].every((i) => markedFlags[i])) lines.push([95, 5, 5, 95]);
+    return lines;
+  }
+
+  function renderBoard(view) {
+    const grid = $("fb-grid");
+    const curModes = currentSet(view);
+    const canWrite = view.capabilities.can_write;
+
+    // Count how many visited sessions stamped each mode
+    const counts = new Map();
+    for (const rec of sessionModes.values()) {
+      for (const m of rec.modes) counts.set(m, (counts.get(m) || 0) + 1);
+    }
+
+    const modes = allModes();
+    const cells = [];
+    const anyStampedFlags = [];
+
+    modes.forEach((mode, idx) => {
+      const hitHere = curModes.has(mode);
+      const totalHits = counts.get(mode) || 0;
+      if (idx < 16) anyStampedFlags.push(totalHits > 0);
+
+      const cell = el("button", "fb-cell");
+      cell.disabled = !canWrite;
+      if (hitHere || totalHits > 0) cell.append(makeDauberSvg(mode, hitHere));
+      cell.append(el("span", "", mode));
+      if (totalHits > 0) cell.append(el("span", "fb-cell-cnt", `${totalHits} run${totalHits === 1 ? "" : "s"}`));
+      cell.addEventListener("click", () => {
+        const next = new Set(curModes);
+        if (next.has(mode)) next.delete(mode);
+        else next.add(mode);
+        saveModes(view, next);
+      });
+      cells.push(cell);
+    });
+
+    // "+ New failure mode" cell
+    const addCell = el("div", "fb-cell fb-cell-add");
+    if (addingNew) {
+      const inp = el("input");
+      inp.placeholder = "Name it, Enter";
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          const val = inp.value.trim();
+          addingNew = false;
+          if (val) {
+            if (!SEED_MODES.includes(val) && !customModes.includes(val)) customModes.push(val);
+            const next = new Set(curModes);
+            next.add(val);
+            saveModes(view, next);
+          } else {
+            renderBoard(view);
+          }
+        } else if (e.key === "Escape") {
+          addingNew = false;
+          renderBoard(view);
+        }
+      });
+      inp.addEventListener("blur", () => { addingNew = false; renderBoard(view); });
+      addCell.append(inp);
+      setTimeout(() => inp.focus(), 0);
+    } else {
+      addCell.textContent = "+ New failure mode";
+      if (canWrite) {
+        addCell.addEventListener("click", () => { addingNew = true; renderBoard(view); });
+      }
+    }
+    cells.push(addCell);
+
+    grid.replaceChildren(...cells);
+
+    // Draw hand-drawn strike across any completed row/column/diagonal of the top 4x4 grid
+    const lines = findBingoLines(anyStampedFlags);
+    if (lines.length) {
+      const svg = document.createElementNS(SVG, "svg");
+      svg.setAttribute("viewBox", "0 0 100 100");
+      svg.setAttribute("preserveAspectRatio", "none");
+      svg.setAttribute("class", "fb-strike-svg");
+      for (const [x1, y1, x2, y2] of lines) {
+        const l = document.createElementNS(SVG, "line");
+        l.setAttribute("x1", String(x1)); l.setAttribute("y1", String(y1));
+        l.setAttribute("x2", String(x2)); l.setAttribute("y2", String(y2));
+        l.setAttribute("stroke", "var(--kv-bad)");
+        l.setAttribute("stroke-width", "1.4");
+        l.setAttribute("stroke-linecap", "round");
+        l.setAttribute("opacity", "0.75");
+        svg.append(l);
+      }
+      grid.append(svg);
+    }
+  }
+
+  function renderSaturation(view) {
+    const box = $("fb-sat");
+    const seenBefore = new Set();
+    const history = [];
+    for (const sid of visitedOrder) {
+      const rec = sessionModes.get(sid);
+      if (!rec) continue;
+      let newlyFound = 0;
+      for (const m of rec.modes) {
+        if (!seenBefore.has(m)) { seenBefore.add(m); newlyFound++; }
+      }
+      history.push({ sid, label: rec.label, newlyFound });
+    }
+
+    // Trailing streak of sessions with zero new failure types
+    let dryStreak = 0;
+    for (let i = history.length - 1; i >= 0; i--) {
+      if (history[i].newlyFound === 0) dryStreak++;
+      else break;
+    }
+
+    const boxes = el("div", "fb-sat-boxes");
+    for (const h of history) {
+      const b = el("div", `fb-sat-box${h.sid === view.session.id ? " fb-sat-cur" : ""}`);
+      b.title = h.newlyFound ? `${h.label}: ${h.newlyFound} new failure mode${h.newlyFound === 1 ? "" : "s"}` : `${h.label}: no new modes`;
+      b.append(el("span", "fb-sat-id", h.label));
+      if (h.newlyFound > 3) b.append(el("span", "fb-sat-num", `+${h.newlyFound}`));
+      else if (h.newlyFound > 0) b.append(el("span", "fb-sat-dots", "●".repeat(h.newlyFound)));
+      else b.append(el("span", "fb-sat-none", "–"));
+      boxes.append(b);
+    }
+
+    const msg = el("div", `fb-sat-msg${dryStreak >= 3 && seenBefore.size > 0 ? " fb-saturated" : ""}`);
+    if (seenBefore.size === 0) {
+      msg.textContent = "Stamp failure modes as you find them. Dots show brand-new modes per session.";
+    } else if (dryStreak >= 3) {
+      msg.textContent = `${dryStreak} sessions in a row with nothing new: you may have seen them all (${seenBefore.size} modes found).`;
+    } else {
+      msg.textContent = `${seenBefore.size} distinct mode${seenBefore.size === 1 ? "" : "s"} found across ${history.length} visited session${history.length === 1 ? "" : "s"}.`;
+    }
+
+    box.replaceChildren(el("div", "kv-label", "Saturation meter"), boxes, msg);
+  }
+
+  function renderDigest(view) {
+    const tools = view.nodes.filter((n) => n.node_type === "tool_call");
+    const stepsEl = $("fb-steps");
+    const peek = $("fb-peek");
+    stepsEl.replaceChildren(...tools.map((node) => {
+      const refused = isRefused(node);
+      const b = el("button", `fb-step${refused ? " fb-refused" : ""}${openToolId === node.id ? " fb-open" : ""}`, `${node.tool_name || node.name}${refused ? " ✕" : ""}`);
+      b.addEventListener("click", () => {
+        openToolId = openToolId === node.id ? null : node.id;
+        renderDigest(view);
+        kitaru.reportSize();
+      });
+      return b;
+    }));
+    const openNode = tools.find((t) => t.id === openToolId);
+    if (openNode) {
+      peek.hidden = false;
+      peek.textContent = `inputs: ${JSON.stringify(openNode.inputs || {})}\noutputs: ${JSON.stringify(openNode.outputs || {})}`;
+    } else {
+      peek.hidden = true;
+    }
+  }
+
+  function renderNotes(view) {
+    const canWrite = view.capabilities.can_write;
+    $("fb-note-input").disabled = !canWrite;
+    $("fb-note-save").disabled = !canWrite;
+    $("fb-compose").hidden = !canWrite;
+
+    const box = $("fb-notes");
+    const notes = kitaru.allNotes();
+    const parts = [];
+    if (!canWrite) parts.push(el("div", "kv-hint", "Read-only mode"));
+    if (notes.length) parts.push(el("div", "kv-label", `Saved · ${notes.length}`));
+    for (const a of notes) {
+      const row = el("div", "fb-note-item");
+      row.addEventListener("click", () => kitaru.reveal(a.selector));
+      const node = a.selector?.node_id ? kitaru.findNode(a.selector.node_id) : null;
+      const meta = el("div", "fb-note-meta");
+      meta.append(el("span", "", node ? (node.tool_name || node.name) : "session"));
+      if (canWrite && editingId !== a.id) {
+        const editBtn = el("button", "kv-link", "Edit");
+        editBtn.addEventListener("click", (e) => { e.stopPropagation(); editingId = a.id; renderNotes(view); });
+        meta.append(editBtn);
+      }
+      row.append(meta);
+      const quote = kitaru.quoteOf(a);
+      if (quote) row.append(el("div", "fb-note-quote", quote));
+      if (editingId === a.id) {
+        const area = el("textarea", "kv-input"); area.value = kitaru.annotationText(a);
+        area.addEventListener("click", (e) => e.stopPropagation());
+        const cancel = el("button", "kv-btn", "Cancel"); cancel.addEventListener("click", (e) => { e.stopPropagation(); editingId = null; renderNotes(view); });
+        const save = el("button", "kv-btn kv-primary", "Save");
+        save.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const text = area.value.trim(); if (!text) return;
+          try { await kitaru.edit(a.id, text); editingId = null; } catch (error) { kitaru.ui.toast(error.message, true); }
+        });
+        const actions = el("div", "kv-row kv-end"); actions.append(cancel, save);
+        const editBox = el("div", "fb-note-edit"); editBox.append(area, actions);
+        row.append(editBox);
+      } else {
+        row.append(el("div", "fb-note-text", kitaru.annotationText(a)));
+      }
+      parts.push(row);
+    }
+    box.replaceChildren(...parts);
+
+    const foot = $("fb-foot");
+    const ask = el("button", "kv-link", "Discuss with assistant");
+    ask.addEventListener("click", () => kitaru.tellAssistant(`I stamped failure modes across ${visitedOrder.length} sessions in failure-bingo. Read saved notes with kitaru_review_read to build a failure taxonomy.`));
+    const footParts = [ask];
+    if (view.links?.session) {
+      const link = el("button", "kv-link", "Kitaru UI ↗");
+      link.addEventListener("click", () => kitaru.openLink(view.links.session));
+      footParts.push(link);
+    }
+    foot.replaceChildren(...footParts);
+  }
+
+  async function saveSessionNote() {
+    const input = $("fb-note-input");
+    const text = input.value.trim();
+    if (!text || !kitaru.view?.capabilities.can_write) return;
+    $("fb-note-save").disabled = true;
+    try { await kitaru.note({ text }); input.value = ""; kitaru.ui.toast("Saved"); }
+    catch (error) { kitaru.ui.toast(error.message, true); }
+    finally { $("fb-note-save").disabled = !kitaru.view?.capabilities.can_write; }
+  }
+
+  function render(view) {
+    editingId = null;
+    addingNew = false;
+    openToolId = null;
+    $("fb-note-input").value = "";
+    const ticket = readTicket(view);
+    const reply = readReply(view);
+    const out = view.session.outputs || {};
+    $("fb-title").textContent = ticket.subject;
+    $("fb-meta").textContent = [ticket.ticket, ticket.name, out.action ? `action: ${out.action}` : ""].filter(Boolean).join(" · ");
+    if (reply) kitaru.renderText($("fb-reply"), { text: reply.text, nodeId: reply.nodeId, path: reply.path });
+    else $("fb-reply").textContent = "No reply recorded.";
+    refresh(view);
+  }
+  function refresh(view) {
+    syncSessionFromNotes(view);
+    renderQueue(view);
+    renderDigest(view);
+    renderBoard(view);
+    renderSaturation(view);
+    renderNotes(view);
+    kitaru.reportSize();
+  }
+
+  const goBy = (delta) => {
+    const inv = kitaru.view?.investigation;
+    if (!inv) return;
+    const next = inv.position + delta;
+    if (next >= 0 && next < inv.sessions.length) kitaru.goTo(next).catch((e) => kitaru.ui.toast(e.message, true));
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.target.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowRight") goBy(1);
+    else if (event.key === "ArrowLeft") goBy(-1);
+  });
+  $("fb-note-save").addEventListener("click", saveSessionNote);
+  $("fb-note-input").addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); saveSessionNote(); }
+  });
+
+  // Comically large bingo dauber cursor when hovering over the bingo grid
+  const gridEl = $("fb-grid");
+  const cardEl = $("fb-card");
+  const penCursor = $("fb-pen-cursor");
+  gridEl.addEventListener("pointerenter", () => {
+    if (addingNew || !kitaru.view?.capabilities.can_write) return;
+    gridEl.classList.add("fb-pen-on");
+    penCursor.classList.add("fb-show");
+  });
+  gridEl.addEventListener("pointermove", (e) => {
+    if (addingNew) { penCursor.classList.remove("fb-show"); gridEl.classList.remove("fb-pen-on"); return; }
+    const rect = cardEl.getBoundingClientRect();
+    penCursor.style.left = `${e.clientX - rect.left}px`;
+    penCursor.style.top = `${e.clientY - rect.top}px`;
+  });
+  gridEl.addEventListener("pointerleave", () => {
+    gridEl.classList.remove("fb-pen-on");
+    penCursor.classList.remove("fb-show", "fb-stamp");
+  });
+  gridEl.addEventListener("pointerdown", () => { if (!addingNew) penCursor.classList.add("fb-stamp"); });
+  gridEl.addEventListener("pointerup", () => { penCursor.classList.remove("fb-stamp"); });
+
+  kitaru.ui.enableSelectionNotes();
+  kitaru.onSession(render);
+  kitaru.onAnnotations(() => { if (kitaru.view) refresh(kitaru.view); });
+})();
+</script>
+</body>
+</html>
