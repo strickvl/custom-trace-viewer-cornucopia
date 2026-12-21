@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -446,8 +445,7 @@ def build_baked_payload(fixtures: dict[str, Any]) -> dict[str, Any]:
     }
 
     return {
-        "baked_at": date.today().isoformat(),
-        "source_label": f"baked from {len(baked_sessions)} sessions, judge run on {date.today().isoformat()}",
+        "source_label": f"baked from {len(baked_sessions)} sessions, sample judge rulings",
         "references": references,
         "sessions": baked_sessions,
     }
