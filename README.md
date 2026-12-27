@@ -87,3 +87,11 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 | [`beat-the-judge`](viewers/beat-the-judge.html) | Baked judge + queue memory | Judge Pass or Fail (`P`/`F`) while the LLM judge's ruling sits face down; your click stamps your call, flips the judge's card, flags disagreements, and builds an honest 2×2 scorecard. |
 | [`judge-on-trial`](viewers/judge-on-trial.html) | Baked judge | Numbered transcript of the LLM judge's rationale paired with raw trace exhibits. Mark each sentence `Wrong` or `Accurate`, click an exhibit to cite a contradiction, and record whether the judge got it right without altering the agent's verdict. |
 | [`from-notes-to-a-check`](viewers/from-notes-to-a-check.html) | Single session + queue memory | Pick one spotted bug or saved note from the session and turn that single finding into one focused check: a runnable `pytest` assertion for deterministic tool/policy rules or a pass/fail LLM judge rubric for tone and wording, tested live on this session and across sessions visited in this sitting. |
+
+## Prototypes
+
+`prototypes/` holds standalone pages that are not Kitaru viewers and are kept out of `viewers/` so Kitaru does not discover them.
+
+| Prototype | What it does |
+| --- | --- |
+| [`eink-step-marker`](prototypes/eink-step-marker.html) | Mock-up of a small e-ink desk device for marking one step of a run right or wrong, with three keys and a knob. It shows the steps that led up to the step, hides what happened next until you mark it, then shows what a checker thought. Open the file in a browser; its sample queue is adapted from `fixtures.json` and the checker scores are invented. |
