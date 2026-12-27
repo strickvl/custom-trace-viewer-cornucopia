@@ -95,3 +95,4 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 | Prototype | What it does |
 | --- | --- |
 | [`eink-step-marker`](prototypes/eink-step-marker.html) | Mock-up of a small e-ink desk device for marking one step of a run right or wrong, with three keys and a knob. It shows the steps that led up to the step, hides what happened next until you mark it, then shows what a checker thought. Open the file in a browser; its sample queue is adapted from `fixtures.json` and the checker scores are invented. |
+| [`touch-step-marker`](prototypes/touch-step-marker.html) | The same step-marking flow as a minimal touch page for a tablet: tap a step to open it, then tap Wrong, Skip or Right. Same sample queue and invented checker scores. |
