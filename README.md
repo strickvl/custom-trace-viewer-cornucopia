@@ -90,7 +90,7 @@ Open `preview.html` in a browser. The page plays the MCP Apps chat host: it moun
 
 ## Prototypes
 
-`prototypes/` holds standalone pages that are not Kitaru viewers and are kept out of `viewers/` so Kitaru does not discover them.
+`prototypes/` holds standalone pages that are not Kitaru viewers and are kept out of `viewers/` so Kitaru does not discover them. [`prototypes/HANDOFF.md`](prototypes/HANDOFF.md) records the thinking behind them and what is still open.
 
 | Prototype | What it does |
 | --- | --- |
